@@ -1,0 +1,4 @@
+.env
+data/
+music/
+__pycache__/

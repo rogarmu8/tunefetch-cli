@@ -1,0 +1,23 @@
+# slskd = the Soulseek client daemon. slsk.py talks to its REST API.
+services:
+  slskd:
+    image: slskd/slskd:latest
+    container_name: soulseek-agent-slskd
+    restart: unless-stopped
+    user: "${PUID:-1000}:${PGID:-1000}"
+    ports:
+      - "5030:5030"     # web UI + API  -> http://localhost:5030
+      - "50300:50300"   # Soulseek peer port (forward it on your router for better results)
+    environment:
+      SLSKD_REMOTE_CONFIGURATION: "false"
+      SLSKD_SLSK_USERNAME: ${SOULSEEK_USERNAME:?set SOULSEEK_USERNAME in .env}
+      SLSKD_SLSK_PASSWORD: ${SOULSEEK_PASSWORD:?set SOULSEEK_PASSWORD in .env}
+      SLSKD_USERNAME: ${SLSKD_WEB_USER:-slskd}
+      SLSKD_PASSWORD: ${SLSKD_WEB_PASS:-slskd}
+      SLSKD_DOWNLOADS_DIR: /downloads
+      SLSKD_INCOMPLETE_DIR: /app/incomplete
+      SLSKD_SHARED_DIR: /music      # share what you download back; Soulseek etiquette
+    volumes:
+      - ./data/slskd:/app
+      - ./data/downloads:/downloads
+      - ./music:/music:ro
