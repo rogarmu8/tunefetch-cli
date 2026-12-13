@@ -63,8 +63,9 @@ Every command prints JSON. Progress goes to stderr.
 ## Rules
 
 - Only download what the user asked for. Don't grab whole albums when they gave one track.
-- Never delete anything in `music/`. If a file with the same name already exists, tell the user
-  and skip the track, unless they ask to replace it.
+- Never delete anything in `music/`. `get` returns `status: "exists"` (exit 0) when
+  `Artist - Title.*` is already there: report it as already downloaded and move on. Use
+  `--force` only when the user asks to replace or upgrade it.
 - Don't edit `slsk.py` to work around a single track. Use the flags. Do fix real bugs in it if
   you find one, and say so.
 

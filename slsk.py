@@ -462,8 +462,16 @@ def youtube_fallback(args, reason, attempts):
         out({"status": "not_found", "soulseek": reason, "youtube": err, "attempts": attempts}, 2)
     os.makedirs(OUTPUT_DIR, exist_ok=True)
     name = safe(f"{args.artist} - {args.title}") if args.artist else safe(args.title)
+    old = existing_file(name)  # only set with --force; yt-dlp would otherwise skip or clash
     log(f"youtube: {url}")
+    if old:
+        os.rename(old, old + ".old")
     path, err = yt_download(url, name)
+    if old:
+        if path:
+            os.remove(old + ".old")
+        else:
+            os.rename(old + ".old", old)
     if not path:
         out({"status": "failed", "soulseek": reason, "youtube": err, "attempts": attempts}, 2)
     info = audio_info(path)
@@ -471,7 +479,27 @@ def youtube_fallback(args, reason, attempts):
          **info, "attempts": attempts})
 
 
+AUDIO_EXTS = {"flac", "mp3", "opus", "m4a", "ogg", "wav", "aiff", "aif", "aac", "alac", "webm"}
+
+
+def existing_file(name):
+    """Return a file in OUTPUT_DIR named `name.<audio ext>`, if any (case-insensitive)."""
+    if not os.path.isdir(OUTPUT_DIR):
+        return None
+    low = name.lower()
+    for f in os.listdir(OUTPUT_DIR):
+        stem, ext = os.path.splitext(f)
+        if stem.lower() == low and ext.lstrip(".").lower() in AUDIO_EXTS:
+            return os.path.join(OUTPUT_DIR, f)
+    return None
+
+
 def cmd_get(args):
+    name = safe(f"{args.artist} - {args.title}") if args.artist else safe(args.title)
+    found = existing_file(name)
+    if found and not args.force:
+        out({"status": "exists", "file": found,
+             "hint": "already in the output folder; pass --force to download again and replace it"})
     s = Slskd()
     cands, used_q = [], None
     for q in queries_for(args.artist, args.title, args.query):
@@ -500,8 +528,9 @@ def cmd_get(args):
         if not src:
             out({"status": "error", "error": "download succeeded but file not found on disk",
                  "downloads_dir": DOWNLOADS_DIR, "attempts": attempts}, 1)
-        name = safe(f"{args.artist} - {args.title}") if args.artist else safe(args.title)
         dest = os.path.join(OUTPUT_DIR, f"{name}.{c['ext']}")
+        if found:  # --force: replace the old copy, whatever its format
+            os.remove(found)
         shutil.move(src, dest)
         try:
             os.rmdir(os.path.dirname(src))
@@ -551,6 +580,7 @@ def main():
             x.add_argument("--max-wait", type=int, default=900, help="max seconds per download attempt")
             x.add_argument("--no-youtube", action="store_true", help="soulseek only, skip the youtube fallback")
             x.add_argument("--source-url", help="original youtube/soundcloud link, used directly by the fallback")
+            x.add_argument("--force", action="store_true", help="re-download even if Artist - Title already exists")
         x.set_defaults(fn=fn)
 
     a = p.parse_args()
