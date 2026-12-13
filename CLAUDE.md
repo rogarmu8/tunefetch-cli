@@ -7,8 +7,8 @@ to get each track into `music/` (or `$OUTPUT_DIR`), in the best quality availabl
 1. **FLAC** from Soulseek
 2. **MP3 320** from Soulseek (V0 / ~245 kbps VBR counts)
 3. **any other MP3** from Soulseek
-4. **YouTube best audio**, only when Soulseek has nothing usable (yt-dlp + ffmpeg, original stream,
-   usually Opus ~130 kbps)
+4. **YouTube best audio → MP3 320**, only when Soulseek has nothing usable (yt-dlp + ffmpeg;
+   `YT_FORMAT=best` in `.env` keeps the original Opus stream instead)
 
 Links and plain names go through the same pipeline. A link only changes how you get artist and
 title, and gives the YouTube fallback a URL to use directly.
@@ -58,8 +58,7 @@ Every command prints JSON. Progress goes to stderr.
    `--source-url <link>` if the user's link was YouTube or SoundCloud, so that exact upload is used.
    For Spotify links and plain names, leave it out and `get` searches YouTube for the best match
    (prefers official "Artist - Topic" audio, matching duration, no unwanted remix or live).
-6. Report briefly, one line per track: ✅ file + quality (flac / mp3-320 / mp3 / youtube opus
-   ~kbps), or ❌ + why. Mark YouTube results clearly, since they are lossy rips.
+6. Report briefly, one line per track: ✅ file + quality (flac / mp3-320 / mp3 / youtube→mp3), or ❌ + why. Mark YouTube results clearly, since they are lossy rips.
 
 ## Rules
 

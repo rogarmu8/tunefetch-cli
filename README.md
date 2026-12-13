@@ -2,11 +2,13 @@
 
 Paste a Spotify, YouTube or SoundCloud link, or just a song name, into a coding agent (Claude
 Code, T3 Code, Codex and others). It ends up in `music/`: **FLAC** if possible, otherwise **MP3
-320**, otherwise any MP3. If Soulseek has nothing, it falls back to the best audio on YouTube.
+320**, otherwise any MP3. If Soulseek has nothing, it falls back to the best audio on YouTube, converted to MP3 320
+(rekordbox-friendly; set `YT_FORMAT=best` in `.env` to keep the original Opus instead).
 
 ## Install
 
-Requirements: Docker, Python 3, `yt-dlp`, `ffmpeg` (Arch: `sudo pacman -S yt-dlp ffmpeg`).
+Requirements: Docker, Python 3, `yt-dlp`, `ffmpeg`, and a JS runtime for YouTube (`deno` or `node`)
+(Arch: `sudo pacman -S yt-dlp ffmpeg deno`).
 
 ```bash
 git clone <this repo> soulseek-agent && cd soulseek-agent
@@ -36,6 +38,6 @@ flowchart TD
     I -->|not found / all failed| J[Agent retries Soulseek up to 3×<br/>shorter query, drop feat/accents]
     J -->|ok| Z
     J -->|still nothing| K[get: YouTube fallback<br/>source URL, or ytsearch preferring Topic audio]
-    K --> L[yt-dlp bestaudio + ffmpeg<br/>original stream, usually Opus]
+    K --> L[yt-dlp bestaudio + ffmpeg<br/>converted to MP3 320]
     L --> Z
 ```

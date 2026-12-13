@@ -379,7 +379,7 @@ def cancel(s, c, t):
 
 # ---------------------------------------------------------------- youtube fallback
 
-YT_FORMAT = cfg("YT_FORMAT", "best").lower()  # best = original stream, no re-encode | mp3 | flac
+YT_FORMAT = cfg("YT_FORMAT", "mp3").lower()  # mp3 = MP3 320 (rekordbox-safe) | best = original stream (opus), no re-encode | flac
 
 
 def yt_pick(artist, title, duration):
@@ -410,13 +410,21 @@ def yt_pick(artist, title, duration):
     return best.get("url") or f"https://www.youtube.com/watch?v={best['id']}", None
 
 
+def js_runtime_args():
+    """YouTube needs a JS runtime for yt-dlp; yt-dlp only auto-uses deno, so pass node/bun if present."""
+    for rt in ("deno", "node", "bun"):
+        if shutil.which(rt):
+            return ["--js-runtimes", rt]
+    return []
+
+
 def yt_download(url, name):
     if not shutil.which("yt-dlp") or not shutil.which("ffmpeg"):
         return None, "yt-dlp and ffmpeg are required for the youtube fallback"
     fmt = {"best": ["--audio-format", "best"],
            "mp3": ["--audio-format", "mp3", "--audio-quality", "320K"],
-           "flac": ["--audio-format", "flac"]}.get(YT_FORMAT, ["--audio-format", "best"])
-    p = subprocess.run(["yt-dlp", "--no-playlist", "-f", "bestaudio/best", "-x", *fmt,
+           "flac": ["--audio-format", "flac"]}.get(YT_FORMAT, ["--audio-format", "mp3", "--audio-quality", "320K"])
+    p = subprocess.run(["yt-dlp", *js_runtime_args(), "--no-playlist", "-f", "bestaudio/best", "-x", *fmt,
                         "--embed-metadata", "--no-progress", "-o",
                         os.path.join(OUTPUT_DIR, f"{name}.%(ext)s"),
                         "--print", "after_move:filepath", url],
