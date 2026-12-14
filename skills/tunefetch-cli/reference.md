@@ -10,8 +10,9 @@ tunefetch-cli [request] [--url URL] [--artist A] [--title T] [--duration S] [--a
 ```
 
 - `request` (positional) is a link or `"Artist - Title"`. `--url` / `--title` are the explicit forms.
-- With `--url` plus `--title`, the link is not resolved. Your names are used, and the link becomes
-  the YouTube/SoundCloud fallback source and the tag source comment.
+- With `--url` plus `--title`, your names are used, and the link becomes the YouTube/SoundCloud
+  fallback source and the tag source comment. A single-track link is still looked up for its
+  length (unless `--duration` is given), so the ±8 s check keeps rejecting other edits.
 - With `--url` alone, the link is resolved. Spotify gives artist, title and length; albums and
   playlists give every track. YouTube and SoundCloud names are parsed from the upload title.
   Tracking parameters (`si`, `utm_*`, `in=`) are stripped.

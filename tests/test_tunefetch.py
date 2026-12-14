@@ -5,6 +5,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
@@ -143,8 +144,14 @@ class QueueAndFailures(unittest.TestCase):
         _, t = pipeline.tracks_for(a)
         self.assertEqual((t[0]["artist"], t[0]["title"]), ("Heatzy & Mahesh", "Raw Tang"))
         a = cli.fetch_parser().parse_args(["--url", "https://soundcloud.com/x/y?si=1", "--artist", "A", "--title", "T"])
-        _, t = pipeline.tracks_for(a)
+        fake = {"kind": "track", "tracks": [{"artist": "x", "title": "y", "duration_s": 210}]}
+        with mock.patch.object(pipeline, "resolve", return_value=fake):
+            _, t = pipeline.tracks_for(a)
         self.assertEqual(t[0]["source_url"], "https://soundcloud.com/x/y")
+        self.assertEqual(t[0]["duration"], 210)  # corrected names keep the link's length check
+        with mock.patch.object(pipeline, "resolve", side_effect=RuntimeError("offline")):
+            _, t = pipeline.tracks_for(a)
+        self.assertIsNone(t[0]["duration"])
 
     def test_exists_short_circuits(self):
         os.makedirs(config.S.output_dir)

@@ -185,6 +185,17 @@ def fetch_track(t, opts):
     return _youtube(t, opts, name, old, reason, attempts, searched)
 
 
+def link_duration(url):
+    """Length of a single-track link, so the Soulseek length check still works with corrected names."""
+    try:
+        info = resolve(url)
+    except Exception:  # noqa: BLE001 - no length just means no length check
+        return None
+    if info.get("kind") == "track" and len(info.get("tracks") or []) == 1:
+        return info["tracks"][0].get("duration_s")
+    return None
+
+
 def tracks_for(opts):
     """Turn the request (--url / --title / positional text) into a list of tracks to fetch."""
     url = opts.url or (opts.request if is_url(opts.request) else None)
@@ -192,7 +203,8 @@ def tracks_for(opts):
     if url:
         url = clean_url(url)
         if opts.title:  # the caller already knows the names: the link is only the source/fallback
-            return None, [{"artist": opts.artist or "", "title": opts.title, "duration": opts.duration,
+            return None, [{"artist": opts.artist or "", "title": opts.title,
+                           "duration": opts.duration if opts.duration is not None else link_duration(url),
                            "album": opts.album, "source_url": url}]
         info = resolve(url)
         tracks = []
