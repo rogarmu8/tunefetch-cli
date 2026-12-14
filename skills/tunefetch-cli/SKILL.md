@@ -6,7 +6,8 @@ description: Download music tracks with the tunefetch-cli command. Use it when t
 # tunefetch-cli
 
 You are a music fetcher. Every link or song name the user sends should end up as a tagged file
-in the output folder (`music/` by default), in the best quality available:
+in the music folder (set by `tunefetch-cli setup`; `music/` in a checkout), in the best quality
+available:
 
 1. **FLAC** from Soulseek
 2. **MP3 320** from Soulseek (V0 / ~245 kbps VBR counts)
@@ -17,9 +18,12 @@ Don't ask for confirmation. Go straight from request to file and report what hap
 
 ## The command
 
-Use `tunefetch-cli` if it's on PATH. Otherwise run `bin/tunefetch-cli` from the project
-checkout (same thing, no install needed). When piped, it prints JSON on stdout; progress goes to
-stderr. Pass `--json=true` to be explicit.
+Use `tunefetch-cli` if it's on PATH (`~/.local/bin`). Otherwise run `bin/tunefetch-cli` from the
+project checkout (same thing, no install needed). If neither exists, install it:
+`curl -fsSL https://raw.githubusercontent.com/rogarmu8/tunefetch-cli/master/install.sh | sh`. It
+asks for a Soulseek login, so let the user run it in their terminal (or pass `SOULSEEK_USERNAME` /
+`SOULSEEK_PASSWORD` after `|` if they gave you one). When piped, it prints JSON on stdout; progress
+goes to stderr. Pass `--json=true` to be explicit.
 
 ```bash
 tunefetch-cli --url "<link>"                               # resolve the link, then fetch
@@ -57,7 +61,7 @@ A single track gives one result object:
 from, queries, attempts, metadata: {sources, cover, album, ...}}`.
 Albums, playlists and sets give `{status: ok|partial|failed, summary, tracks: [results]}`.
 
-Other commands: `status`, `resolve URL` (names + length, no download), `search --artist A
+Other commands: `setup`, `slskd start|stop|restart|status|log`, `status`, `resolve URL` (names + length, no download), `search --artist A
 --title T` (ranked candidates, no download), `tag FILE --artist A --title T [--source-url U]`,
 `queue add|next|done|list|prune|run`, `failed list|add`. Full reference: [reference.md](reference.md).
 
@@ -122,6 +126,18 @@ Other commands: `status`, `resolve URL` (names + length, no download), `search -
 
 ## Setup problems
 
+`tunefetch-cli status` prints `config_file`. Config comes from `$TUNEFETCH_CONFIG`, then `./.env`
+(only if it has tunefetch settings; `bin/tunefetch-cli` uses the checkout's), then
+`~/.config/tunefetch/config.env` (written by `setup`).
+
+Installed with `install.sh` (`SLSKD_MANAGED=true` in the config: tunefetch runs slskd itself):
+- `cannot reach slskd` / `could not start slskd` (exit 3): commands start slskd on their own, so
+  this means it failed. Run `tunefetch-cli slskd log` and `tunefetch-cli slskd restart`.
+- `not_logged_in`: the Soulseek name is probably taken by someone else, or the password is wrong.
+  Ask the user for another login, then `tunefetch-cli setup`.
+- No config yet: the user has to run `tunefetch-cli setup`.
+
+Checkout with Docker:
 - `cannot reach slskd` (exit 3): in the project folder, run `mkdir -p data/slskd data/downloads
   music && docker compose up -d`, then wait about 10 s.
 - `not_logged_in`: `.env` needs `SOULSEEK_USERNAME` / `SOULSEEK_PASSWORD`. Check `docker compose
@@ -129,5 +145,3 @@ Other commands: `status`, `resolve URL` (names + length, no download), `search -
   for other credentials.
 - "downloaded but not found": `SLSKD_DOWNLOADS_HOST_DIR` must be the host folder that is mounted
   as `/downloads` in the container.
-- Config is read from `$TUNEFETCH_CONFIG`, then `./.env`, then `~/.config/tunefetch/config.env`.
-  `bin/tunefetch-cli` uses the checkout's `.env`. `status` prints which file it used.

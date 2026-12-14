@@ -55,7 +55,9 @@ Fallback order:
 
 | command | |
 |---|---|
-| `status` | slskd reachable and logged in? Also shows the config file and folders |
+| `setup [--soulseek-user U] [--soulseek-pass P] [--music-dir D] [--yes]` | write `~/.config/tunefetch/config.env`, download and start slskd, fetch ffmpeg if missing. Rerunnable; `--yes` (or no terminal) asks nothing and keeps current answers. The login can also come from `SOULSEEK_USERNAME` / `SOULSEEK_PASSWORD` |
+| `slskd start\|stop\|restart\|status\|log` | the slskd that `setup` installed (only when `SLSKD_MANAGED=true`) |
+| `status` | slskd reachable and logged in? Also shows the config file and folders. Starts a managed slskd if it's down |
 | `resolve URL` | `{source, kind, name, tracks: [{artist, title, duration_s, raw, uploader, url}]}` |
 | `search --artist A --title T [--duration S] [--query Q] [--limit N]` | ranked candidates, no download |
 | `tag FILE --artist A --title T [--duration S] [--album ALB] [--source-url U]` | (re)tag an existing file |
@@ -77,7 +79,15 @@ ffmpeg with a stream copy, with no re-encode. Covers are embedded in MP3, FLAC a
 
 ## Config (env vars or the config file)
 
-`SOULSEEK_USERNAME`, `SOULSEEK_PASSWORD` (used by docker compose), `SLSKD_URL`
-(http://localhost:5030), `SLSKD_WEB_USER` / `SLSKD_WEB_PASS` or `SLSKD_API_KEY`, `OUTPUT_DIR`
-(music), `SLSKD_DOWNLOADS_HOST_DIR` (data/downloads), `YT_FORMAT` (mp3), `FAILED_LOG`
-(failed.log), `QUEUE_FILE` (queue.jsonl). Relative paths are relative to the config file's folder.
+`SOULSEEK_USERNAME`, `SOULSEEK_PASSWORD`, `SLSKD_URL` (http://localhost:5030),
+`SLSKD_WEB_USER` / `SLSKD_WEB_PASS` or `SLSKD_API_KEY`, `OUTPUT_DIR` (music),
+`SLSKD_DOWNLOADS_HOST_DIR` (data/downloads), `YT_FORMAT` (mp3), `FAILED_LOG` (failed.log),
+`QUEUE_FILE` (queue.jsonl). Relative paths are relative to the config file's folder.
+
+Set by `setup`: `SLSKD_MANAGED=true` (tunefetch downloads, starts and stops slskd itself, with
+its files in `~/.local/share/tunefetch/`) and `SLSKD_LISTEN_PORT` (50300, the Soulseek peer port).
+`setup` picks the next free ports if 5030 / 50300 are taken.
+
+Programs: yt-dlp and deno come with the install as Python packages; ffmpeg, deno/node/bun and
+yt-dlp on PATH are used when there's no packaged copy (a checkout). Without ffmpeg on PATH, a
+static build is downloaded once to `~/.local/share/tunefetch/ffmpeg/`.

@@ -18,8 +18,43 @@ tunefetch-cli "Space 92 - Dimension" --extend-metadata=false --youtube-fallback=
 
 ## Install
 
-You need Docker, Python ≥ 3.10, `yt-dlp`, `ffmpeg`, and a JS runtime for YouTube (`deno` or
-`node`). On Arch: `sudo pacman -S yt-dlp ffmpeg deno`.
+```bash
+curl -fsSL https://raw.githubusercontent.com/rogarmu8/tunefetch-cli/master/install.sh | sh
+```
+
+That's all it needs, on Linux or macOS (on Windows, run it inside WSL). No Docker, and no Python,
+ffmpeg or yt-dlp of your own. The script:
+
+1. installs [uv](https://docs.astral.sh/uv) if you don't have it. uv brings its own Python.
+2. installs tunefetch-cli, with yt-dlp and deno, as one isolated tool in `~/.local/bin`.
+3. copies the agent skill to `~/.claude/skills/tunefetch-cli` if you use Claude Code.
+4. runs `tunefetch-cli setup`, which:
+   - asks for a Soulseek username and password. A name nobody has yet is registered on first login.
+   - asks for a music folder (default `~/Music/tunefetch`).
+   - downloads [slskd](https://github.com/slskd/slskd), the Soulseek client, and starts it in the
+     background. Any command that needs slskd starts it again later, for example after a reboot.
+   - downloads ffmpeg once (~140 MB) if it isn't already on your PATH.
+
+Rerun the same command to update. It keeps your answers. For an unattended install, pass the
+login: `curl -fsSL .../install.sh | SOULSEEK_USERNAME=me SOULSEEK_PASSWORD=secret sh`.
+
+| | |
+|---|---|
+| config | `~/.config/tunefetch/config.env` (rerun `tunefetch-cli setup` to change it) |
+| slskd, its downloads, queue, `failed.log`, ffmpeg | `~/.local/share/tunefetch/` |
+| slskd web UI | http://127.0.0.1:5030 (login in the config) |
+| control slskd | `tunefetch-cli slskd start\|stop\|restart\|status\|log` |
+
+Uninstall (your music folder stays):
+
+```bash
+tunefetch-cli slskd stop; uv tool uninstall tunefetch-cli; rm -rf ~/.config/tunefetch ~/.local/share/tunefetch
+```
+
+### From a checkout, with Docker
+
+To hack on it, or to run slskd in Docker instead, you need Python ≥ 3.11, `yt-dlp`, `ffmpeg`, a
+JS runtime for YouTube (`deno` or `node`) and Docker. On Arch: `sudo pacman -S yt-dlp ffmpeg deno`.
 
 ```bash
 git clone https://github.com/rogarmu8/tunefetch-cli && cd tunefetch-cli
@@ -29,21 +64,14 @@ docker compose up -d          # slskd, the Soulseek client (web UI: http://local
 bin/tunefetch-cli status      # should say "ok"
 ```
 
-To use it as a command, either link the checkout's launcher, which uses this folder's `.env`,
-`music/`, queue and failure log:
-
-```bash
-ln -s "$PWD/bin/tunefetch-cli" ~/.local/bin/tunefetch-cli
-```
-
-or install it with `pipx install .` / `uv tool install .`. In that case put the config in
-`~/.config/tunefetch/config.env` or `./.env`, or point `TUNEFETCH_CONFIG` at it.
+`bin/tunefetch-cli` uses the checkout's `.env`, `music/`, queue and failure log. To call it as
+`tunefetch-cli`, link it: `ln -s "$PWD/bin/tunefetch-cli" ~/.local/bin/tunefetch-cli`.
 
 ## Usage
 
 ```
 tunefetch-cli [request] [--url URL] [--title T] [--artist A] [options]
-tunefetch-cli status | resolve URL | search ... | tag FILE ... | queue ... | failed ...
+tunefetch-cli setup | slskd ... | status | resolve URL | search ... | tag FILE ... | queue ... | failed ...
 ```
 
 | option | default | |
@@ -57,7 +85,7 @@ tunefetch-cli status | resolve URL | search ... | tag FILE ... | queue ... | fai
 | `--force` | `false` | replace a file that is already there |
 | `--any-format` | `false` | accept other formats than flac/mp3 |
 | `--log-failures` | `true` | append final failures to `failed.log` |
-| `--output-dir` | `music/` | |
+| `--output-dir` | the music folder | |
 | `--json` | auto | JSON on stdout (default when piped), short lines on a terminal |
 | `--tries 6`, `--stall 60`, `--timeout 15`, `--max-wait 900` | | Soulseek tuning |
 

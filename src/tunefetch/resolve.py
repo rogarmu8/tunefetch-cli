@@ -2,12 +2,11 @@
 import html
 import json
 import re
-import shutil
 import subprocess
 import urllib.parse
 
+from . import tools
 from .util import http, log
-from .youtube import js_runtime_args
 
 JUNK = (r"official|oficial|video|v[ií]deo ?clip|audio|lyric|letra|visuali[sz]er|hd|4k|hq|m/v|mv|"
         r"remaster(ed)?\b|free ?(dl|download)|out now|premiere")
@@ -35,9 +34,9 @@ def _duration(d):
 
 
 def ytdlp_json(url, flat=False):
-    if not shutil.which("yt-dlp"):
+    cmd = tools.ytdlp_cmd("-J", "--flat-playlist" if flat else "--no-playlist", url)
+    if not cmd:
         return None
-    cmd = ["yt-dlp", *js_runtime_args(), "-J", "--flat-playlist" if flat else "--no-playlist", url]
     p = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
     return json.loads(p.stdout) if p.returncode == 0 and p.stdout.strip() else None
 

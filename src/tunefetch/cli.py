@@ -3,20 +3,22 @@
   tunefetch-cli --url URL [options]             fetch a Spotify / YouTube / SoundCloud link
   tunefetch-cli --title T [--artist A] [options] fetch by name
   tunefetch-cli "Artist - Title" | URL          same, positional
-  tunefetch-cli <command> ...                   status | resolve | search | tag | queue | failed
+  tunefetch-cli <command> ...                   setup | slskd | status | resolve | search | tag | queue | failed
 """
 import argparse
 import json
 import os
 import sys
 
-from . import __version__, config, metadata, pipeline, soulseek, store
+from . import __version__, config, metadata, pipeline, setup_wizard, slskd_local, soulseek, store
 from .resolve import resolve
 from .util import SlskdUnreachable, log
 
-COMMANDS = ("status", "resolve", "search", "tag", "queue", "failed")
+COMMANDS = ("setup", "slskd", "status", "resolve", "search", "tag", "queue", "failed")
 
 EPILOG = """commands:
+  setup                       first run: Soulseek login, music folder, install + start slskd
+  slskd start|stop|restart|status|log   the slskd that setup installed
   status                      is slskd up and logged in to Soulseek?
   resolve URL                 link -> artist / title / duration (no download)
   search --title T ...        ranked Soulseek candidates (no download)
@@ -85,7 +87,16 @@ def fetch_parser():
 
 def command_parser(cmd):
     p = argparse.ArgumentParser(prog=f"tunefetch-cli {cmd}")
-    if cmd == "status":
+    if cmd == "setup":
+        p.add_argument("--soulseek-user", help="Soulseek username (or $SOULSEEK_USERNAME; new names are registered on first login)")
+        p.add_argument("--soulseek-pass", help="Soulseek password (or $SOULSEEK_PASSWORD)")
+        p.add_argument("--music-dir", help="where tracks go (default: ~/Music/tunefetch)")
+        add_bool(p, "--yes", False, "don't ask; use the flags and the current config")
+        add_common(p)
+    elif cmd == "slskd":
+        p.add_argument("action", choices=("start", "stop", "restart", "status", "log"))
+        add_common(p)
+    elif cmd == "status":
         add_common(p)
     elif cmd == "resolve":
         p.add_argument("url")
@@ -155,17 +166,58 @@ def render_text(obj):
     return line(obj)
 
 
-def emit(obj, code, as_json, is_fetch):
+def emit(obj, code, as_json, cmd):
     if as_json is None:
         as_json = not sys.stdout.isatty()
-    text = not as_json and is_fetch and "status" in obj
-    print(render_text(obj) if text else json.dumps(obj, indent=2, ensure_ascii=False))
+    if as_json or "status" not in obj:
+        out = json.dumps(obj, indent=2, ensure_ascii=False)
+    elif cmd == "fetch":
+        out = render_text(obj)
+    elif cmd == "setup":
+        out = setup_wizard.render(obj)
+    elif cmd == "slskd" and "log" in obj and isinstance(obj["log"], str) and "\n" in obj["log"]:
+        out = obj["log"]
+    else:
+        out = json.dumps(obj, indent=2, ensure_ascii=False)
+    print(out)
     sys.exit(code)
 
 
 # ---------------------------------------------------------------- commands
 
+def slskd_command(action):
+    if not config.S.slskd_managed:
+        return {"status": "error", "error": f"slskd at {config.S.slskd_url} isn't managed by tunefetch-cli",
+                "hint": "run `tunefetch-cli setup` to install one, or start yours (docker compose up -d)"}, 1
+    try:
+        if action == "start":
+            return slskd_local.start(), 0
+        if action == "stop":
+            return slskd_local.stop(), 0
+        if action == "restart":
+            slskd_local.stop()
+            return slskd_local.start(), 0
+        if action == "log":
+            return {"status": "ok", "log": slskd_local.tail(slskd_local.paths()["log"], 40)}, 0
+        st = slskd_local.status()
+        return {"status": "running" if st["pid"] else "stopped", **st}, 0
+    except RuntimeError as e:
+        return {"status": "error", "error": str(e)}, 1
+
+
+def unreachable_hint():
+    if config.S.slskd_managed:
+        return "tunefetch-cli slskd start, then tunefetch-cli slskd log if it fails"
+    if not config.S.config_file:
+        return "run `tunefetch-cli setup` first"
+    return "start slskd: docker compose up -d (in the tunefetch-cli folder), or rerun `tunefetch-cli setup`"
+
+
 def run_command(cmd, a):
+    if cmd == "setup":
+        return setup_wizard.run(a)
+    if cmd == "slskd":
+        return slskd_command(a.action)
     if cmd == "status":
         return soulseek.status()
     if cmd == "resolve":
@@ -247,11 +299,10 @@ def main(argv=None):
     try:
         out, code = pipeline.fetch(a) if cmd == "fetch" else run_command(cmd, a)
     except SlskdUnreachable as e:
-        out, code = {"status": "error", "error": str(e),
-                     "hint": "start it: docker compose up -d (in the tunefetch-cli folder)"}, 3
+        out, code = {"status": "error", "error": str(e), "hint": unreachable_hint()}, 3
     except KeyboardInterrupt:
         sys.exit(130)
-    emit(out, code, getattr(a, "json", None), cmd == "fetch")
+    emit(out, code, getattr(a, "json", None), cmd)
 
 
 if __name__ == "__main__":

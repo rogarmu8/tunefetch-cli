@@ -4,13 +4,18 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tunefetch-cli"
-version = "0.2.0"
+version = "0.3.0"
 description = "Link or song name -> audio file: Soulseek (FLAC > MP3 320 > MP3) with a YouTube/SoundCloud fallback and automatic tagging."
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 license = "MIT"
 license-files = ["LICENSE"]
-dependencies = []  # standard library only; needs slskd (docker), yt-dlp and ffmpeg on PATH
+# Programs as Python packages, so one `uv tool install` brings them. Without them, PATH copies are
+# used. slskd and (if not on PATH) ffmpeg are downloaded by the CLI itself: see slskd_local / tools.
+dependencies = [
+    "yt-dlp>=2025.11.12",  # YouTube / SoundCloud links, the fallback download
+    "deno>=2.5",           # JS runtime yt-dlp needs for YouTube
+]
 
 [project.scripts]
 tunefetch-cli = "tunefetch.cli:main"

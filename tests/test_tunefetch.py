@@ -7,7 +7,7 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
-from tunefetch import cli, config, pipeline, store  # noqa: E402
+from tunefetch import cli, config, pipeline, setup_wizard, slskd_local, store  # noqa: E402
 from tunefetch.metadata import same_track  # noqa: E402
 from tunefetch.resolve import clean_title, clean_url, split_artist_title  # noqa: E402
 from tunefetch.soulseek import queries_for, rank  # noqa: E402
@@ -133,3 +133,58 @@ class QueueAndFailures(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Config(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.cwd = os.getcwd()
+        self.env = dict(os.environ)
+        os.environ.pop("TUNEFETCH_CONFIG", None)
+        os.environ["XDG_CONFIG_HOME"] = os.path.join(self.tmp.name, "cfg")
+        os.environ["XDG_DATA_HOME"] = os.path.join(self.tmp.name, "data")
+        os.chdir(self.tmp.name)
+
+    def tearDown(self):
+        os.chdir(self.cwd)
+        os.environ.clear()
+        os.environ.update(self.env)
+        self.tmp.cleanup()
+
+    def write(self, path, text):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as f:
+            f.write(text)
+
+    def test_foreign_dotenv_is_ignored(self):
+        user = config.user_config_path()
+        self.write(user, "OUTPUT_DIR=/x/music\n")
+        self.write(os.path.join(self.tmp.name, ".env"), "DATABASE_URL=postgres://\n")
+        self.assertEqual(config.load().config_file, user)
+        self.write(os.path.join(self.tmp.name, ".env"), "SOULSEEK_USERNAME=me\n")
+        self.assertEqual(config.load().config_file, os.path.join(self.tmp.name, ".env"))
+
+    def test_quoted_values_round_trip(self):
+        path = os.path.join(self.tmp.name, "c.env")
+        values = {"P1": 'p #w "x', "P2": "it's a #pw", "P3": "plain", "P4": "with space", "P5": "both ' and \" #"}
+        self.write(path, "".join(f"{k}={setup_wizard.quote(v)}\n" for k, v in values.items()) + "A=b # note\n")
+        vals = config._read_env(path)
+        self.assertEqual(vals["A"], "b")
+        for k, v in values.items():
+            self.assertEqual(vals[k], v)
+
+    def test_managed_settings(self):
+        self.write(config.user_config_path(), "SLSKD_MANAGED=true\nSLSKD_URL=http://127.0.0.1:5031\n")
+        S = config.load()
+        self.assertTrue(S.slskd_managed)
+        self.assertEqual(slskd_local.port(), 5031)
+        self.assertTrue(slskd_local.paths()["bin"].startswith(os.path.join(self.tmp.name, "data", "tunefetch")))
+
+    def test_setup_needs_credentials_without_terminal(self):
+        os.environ.pop("SOULSEEK_USERNAME", None)
+        os.environ.pop("SOULSEEK_PASSWORD", None)
+        config.load()
+        a = argparse.Namespace(soulseek_user=None, soulseek_pass=None, music_dir=None, yes=True)
+        res, code = setup_wizard.run(a)
+        self.assertEqual(code, 1)
+        self.assertFalse(os.path.exists(config.user_config_path()))

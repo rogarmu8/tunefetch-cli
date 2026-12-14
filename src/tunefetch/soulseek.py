@@ -13,17 +13,35 @@ from .util import (VERSION_WORDS, SlskdUnreachable, first_artist, http, log, nor
 
 
 class Slskd:
-    def __init__(self):
+    def __init__(self, autostart=True):
         self.headers = {}
         if S.slskd_api_key:
             self.headers["X-API-Key"] = S.slskd_api_key
             return
         try:
-            tok = json.loads(http(f"{S.slskd_url}/api/v0/session", "POST",
-                                  {"username": S.slskd_user, "password": S.slskd_pass}))["token"]
-        except urllib.error.URLError as e:
-            raise SlskdUnreachable(f"cannot reach slskd at {S.slskd_url}: {e}") from e
+            tok = self._login()
+        except (urllib.error.URLError, OSError) as e:
+            if not (autostart and S.slskd_managed):
+                raise SlskdUnreachable(f"cannot reach slskd at {S.slskd_url}: {e}") from e
+            from . import slskd_local  # the managed slskd isn't running yet: start it
+            try:
+                slskd_local.start()
+                tok = self._login()
+            except Exception as e2:  # noqa: BLE001
+                raise SlskdUnreachable(f"could not start slskd: {e2}") from e2
+            self.headers["Authorization"] = f"Bearer {tok}"
+            for _ in range(30):  # a fresh slskd needs a few seconds to log in to Soulseek
+                st = self.call("/server")
+                if st and st.get("isLoggedIn"):
+                    break
+                time.sleep(1)
+            return
         self.headers["Authorization"] = f"Bearer {tok}"
+
+    @staticmethod
+    def _login():
+        return json.loads(http(f"{S.slskd_url}/api/v0/session", "POST",
+                               {"username": S.slskd_user, "password": S.slskd_pass}))["token"]
 
     def call(self, path, method="GET", body=None):
         raw = http(f"{S.slskd_url}/api/v0{path}", method, body, self.headers)

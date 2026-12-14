@@ -2,28 +2,20 @@
 import json
 import os
 import re
-import shutil
 import subprocess
 
+from . import tools
 from .config import S
 from .util import VERSION_WORDS, strip_brackets, tokens
 
 
-def js_runtime_args():
-    """YouTube needs a JS runtime for yt-dlp; yt-dlp only auto-uses deno, so pass node/bun if present."""
-    for rt in ("deno", "node", "bun"):
-        if shutil.which(rt):
-            return ["--js-runtimes", rt]
-    return []
-
-
 def yt_pick(artist, title, duration):
     """Search YouTube, prefer official 'Artist - Topic' audio uploads with matching length."""
-    if not shutil.which("yt-dlp"):
-        return None, "yt-dlp not installed"
     q = f"{artist} - {title}" if artist else title
-    p = subprocess.run(["yt-dlp", *js_runtime_args(), "-J", "--flat-playlist", f"ytsearch10:{q}"],
-                       capture_output=True, text=True, timeout=120)
+    cmd = tools.ytdlp_cmd("-J", "--flat-playlist", f"ytsearch10:{q}")
+    if not cmd:
+        return None, "yt-dlp not installed"
+    p = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
     if p.returncode != 0:
         return None, p.stderr.strip()[-300:]
     t_tok = set(tokens(strip_brackets(title)))
@@ -49,14 +41,14 @@ def yt_pick(artist, title, duration):
 
 
 def yt_download(url, name):
-    if not shutil.which("yt-dlp") or not shutil.which("ffmpeg"):
-        return None, "yt-dlp and ffmpeg are required for the youtube fallback"
     mp3 = ["--audio-format", "mp3", "--audio-quality", "320K"]
     fmt = {"best": ["--audio-format", "best"], "mp3": mp3, "flac": ["--audio-format", "flac"]}.get(S.yt_format, mp3)
-    p = subprocess.run(["yt-dlp", *js_runtime_args(), "--no-playlist", "-f", "bestaudio/best", "-x", *fmt,
-                        "--embed-metadata", "--no-progress", "-o", os.path.join(S.output_dir, f"{name}.%(ext)s"),
-                        "--print", "after_move:filepath", url],
-                       capture_output=True, text=True, timeout=900)
+    cmd = tools.ytdlp_cmd("--no-playlist", "-f", "bestaudio/best", "-x", *fmt, "--embed-metadata",
+                          "--no-progress", "-o", os.path.join(S.output_dir, f"{name}.%(ext)s"),
+                          "--print", "after_move:filepath", url, need_ffmpeg=True)
+    if not cmd:
+        return None, "yt-dlp and ffmpeg are required for the youtube fallback"
+    p = subprocess.run(cmd, capture_output=True, text=True, timeout=900)
     if p.returncode != 0:
         err = p.stderr.strip()[-300:]
         if re.search(r"DRM", err):
@@ -66,9 +58,9 @@ def yt_download(url, name):
 
 
 def audio_info(path):
-    if not shutil.which("ffprobe"):
+    if not tools.ffprobe():
         return {}
-    p = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries",
+    p = subprocess.run([tools.ffprobe(), "-v", "error", "-select_streams", "a:0", "-show_entries",
                         "stream=codec_name,bit_rate:format=bit_rate,duration", "-of", "json", path],
                        capture_output=True, text=True)
     try:

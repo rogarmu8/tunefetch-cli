@@ -9,8 +9,8 @@ import urllib.parse
 import urllib.request
 import uuid
 
+from . import tools
 from .util import UA, VERSION_WORDS, http_json, log, tokens
-from .youtube import js_runtime_args
 
 
 def same_track(artist, title, duration, c_artist, c_title, c_dur, tol=8):
@@ -69,10 +69,10 @@ def meta_itunes(artist, title, duration, tol=8):
 
 def meta_source(url):
     """For uploads no catalog knows (SoundCloud edits, YouTube-only tracks): use the page itself."""
-    if not url or not shutil.which("yt-dlp"):
+    cmd = tools.ytdlp_cmd("-J", "--no-playlist", url) if url else None
+    if not cmd:
         return None
-    p = subprocess.run(["yt-dlp", *js_runtime_args(), "-J", "--no-playlist", url],
-                       capture_output=True, text=True, timeout=120)
+    p = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
     if p.returncode != 0:
         return None
     e = json.loads(p.stdout)
@@ -88,7 +88,7 @@ def meta_source(url):
 
 
 def has_cover(path):
-    p = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-show_entries",
+    p = subprocess.run([tools.ffprobe(), "-v", "error", "-select_streams", "v", "-show_entries",
                         "stream=index", "-of", "csv=p=0", path], capture_output=True, text=True)
     return bool(p.stdout.strip())
 
@@ -109,7 +109,7 @@ def fetch_cover(url, dest_dir):
         raw = os.path.join(dest_dir, "cover.src")
         open(raw, "wb").write(data)
         out_p = os.path.join(dest_dir, "cover.jpg")
-        r = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", raw, out_p], capture_output=True)
+        r = subprocess.run([tools.ffmpeg(), "-v", "error", "-y", "-i", raw, out_p], capture_output=True)
         return out_p if r.returncode == 0 else None
     path = os.path.join(dest_dir, f"cover.{ext}")
     open(path, "wb").write(data)
@@ -124,7 +124,7 @@ def write_tags(path, tags, cover):
             "label": "publisher" if mp3 else "LABEL"}
     can_pic = ext in (".mp3", ".flac", ".m4a")
     tmp = os.path.join(os.path.dirname(path), f".tagging-{uuid.uuid4().hex}{ext}")
-    cmd = ["ffmpeg", "-v", "error", "-y", "-i", path]
+    cmd = [tools.ffmpeg(), "-v", "error", "-y", "-i", path]
     if cover and can_pic:
         cmd += ["-i", cover, "-map", "0:a", "-map", "1:0", "-disposition:v", "attached_pic",
                 "-metadata:s:v", "title=Album cover", "-metadata:s:v", "comment=Cover (front)"]
@@ -149,13 +149,13 @@ def write_tags(path, tags, cover):
 
 def enrich(path, artist, title, duration=None, album=None, source_url=None):
     """Look the track up (Deezer, iTunes, then the source page) and tag the file. Never fatal."""
-    if not shutil.which("ffmpeg"):
+    if not tools.ffmpeg() or not tools.ffprobe():
         return {"tagged": False, "error": "ffmpeg not found"}
     try:
         tol = 8
         if not duration:  # measured from the file: music-video rips carry intros/outros, be looser
             tol = 25
-            p = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
+            p = subprocess.run([tools.ffprobe(), "-v", "error", "-show_entries", "format=duration",
                                 "-of", "csv=p=0", path], capture_output=True, text=True)
             duration = round(float(p.stdout.strip())) if p.stdout.strip() else None
         log("metadata: looking up deezer / itunes")
