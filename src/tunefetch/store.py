@@ -1,4 +1,4 @@
-"""Small on-disk state: the request queue (queue.jsonl) and the failure log (failed.log)."""
+"""Small on-disk state: the request queue (queue.jsonl) and the download history (downloads.log)."""
 import fcntl
 import json
 import os
@@ -11,57 +11,60 @@ def now():
     return time.strftime("%Y-%m-%d %H:%M:%S")
 
 
-# ---------------------------------------------------------------- failed.log
+# ---------------------------------------------------------------- downloads.log
 
-def log_failure(artist, title, status, reason="", source=""):
-    """Append one tab-separated line per track that ended up not downloaded."""
+def log_download(ok, artist, title, detail):
+    """One line per finished track, newest last: `OK | Artist - Title | origin - quality | time`
+    or `FAILED | Artist - Title | why | time`. Append-only history, separate from the queue."""
     name = f"{artist} - {title}" if artist else title
-    line = "\t".join(str(x or "").replace("\t", " ").replace("\n", " ")
-                     for x in (now(), name, status, reason, source))
-    os.makedirs(os.path.dirname(S.failed_log), exist_ok=True)
-    with open(S.failed_log, "a", encoding="utf-8") as f:
+    clean = [str(x or "").replace("|", "/").replace("\n", " ").strip() for x in (name, detail)]
+    line = " | ".join([("OK" if ok else "FAILED").ljust(6), *clean, now()])
+    os.makedirs(os.path.dirname(S.downloads_log), exist_ok=True)
+    with open(S.downloads_log, "a", encoding="utf-8") as f:
         f.write(line + "\n")
 
 
-def unlog_failure(artist, title):
-    """A track that finally downloaded is no longer missing: drop its lines."""
-    if not os.path.exists(S.failed_log):
-        return
-    name = f"{artist} - {title}" if artist else title
-    with open(S.failed_log, encoding="utf-8") as f:
-        lines = f.readlines()
-    keep = [ln for ln in lines if (ln.split("\t") + ["", ""])[1] != name]
-    if len(keep) != len(lines):
-        with open(S.failed_log, "w", encoding="utf-8") as f:
-            f.writelines(keep)
-
-
-def read_failures():
-    if not os.path.exists(S.failed_log):
+def read_downloads(limit=None):
+    if not os.path.exists(S.downloads_log):
         return []
+    with open(S.downloads_log, encoding="utf-8") as f:
+        lines = [ln.rstrip("\n") for ln in f if ln.strip()]
     rows = []
-    with open(S.failed_log, encoding="utf-8") as f:
-        for ln in f:
-            p = (ln.rstrip("\n").split("\t") + [""] * 5)[:5]
-            rows.append(dict(zip(("time", "track", "status", "reason", "source"), p)))
+    for ln in lines[-limit:] if limit else lines:
+        p = ([x.strip() for x in ln.split(" | ")] + [""] * 4)[:4]
+        rows.append(dict(zip(("result", "track", "detail", "time"), p)))
     return rows
+
+
+def still_missing():
+    """Tracks whose latest line is FAILED: nothing downloaded them since."""
+    last = {}
+    for r in read_downloads():
+        last[r["track"].lower()] = r
+    return [r for r in last.values() if r["result"] == "FAILED"]
 
 
 # ---------------------------------------------------------------- queue
 
 def queue_edit(fn):
-    """Run fn(items) under an exclusive lock; it may mutate the list. Returns fn's result."""
+    """Run fn(items, meta) under an exclusive lock; it may mutate both. Returns fn's result.
+
+    Downloaded requests are removed, so the file keeps a {"last_id": N} line: ids never repeat and
+    an agent holding an old id can't close a newer request.
+    """
     os.makedirs(os.path.dirname(S.queue_file), exist_ok=True)
     with open(S.queue_file, "a+", encoding="utf-8") as f:
         fcntl.flock(f, fcntl.LOCK_EX)
         f.seek(0)
-        items = [json.loads(line) for line in f if line.strip()]
-        before = json.dumps(items)
-        res = fn(items)
-        if json.dumps(items) != before:
+        rows = [json.loads(line) for line in f if line.strip()]
+        meta = next((r for r in rows if "id" not in r), {})
+        items = [r for r in rows if "id" in r]
+        before = json.dumps([meta, items])
+        res = fn(items, meta)
+        if json.dumps([meta, items]) != before:
             f.seek(0)
             f.truncate()
-            f.writelines(json.dumps(i, ensure_ascii=False) + "\n" for i in items)
+            f.writelines(json.dumps(r, ensure_ascii=False) + "\n" for r in ([meta] if meta else []) + items)
         return res
 
 
@@ -70,19 +73,20 @@ def open_count(items):
 
 
 def queue_add(texts):
-    def add(items):
-        n = max((i["id"] for i in items), default=0)
+    def add(items, meta):
+        n = max([meta.get("last_id", 0)] + [i["id"] for i in items])
         new = []
         for t in texts:
             n += 1
             new.append({"id": n, "added": now(), "request": t, "state": "pending"})
         items.extend(new)
+        meta["last_id"] = n
         return new, open_count(items)
     return queue_edit(add)
 
 
 def queue_next():
-    def nxt(items):
+    def nxt(items, meta):
         for state in ("working", "pending"):  # resume an interrupted item before new ones
             for i in items:
                 if i["state"] == state:
@@ -93,24 +97,26 @@ def queue_next():
 
 
 def queue_done(item_id, failed=False, note=None):
-    def done(items):
+    """Close a request: it leaves the queue either way (downloads.log keeps the history)."""
+    def done(items, meta):
         for i in items:
             if i["id"] == item_id:
                 i.update({"state": "failed" if failed else "done", "finished": now()})
                 if note:
                     i["note"] = note
+                items.remove(i)
                 return i, open_count(items)
         return None, open_count(items)
     return queue_edit(done)
 
 
 def queue_list(all_items=False):
-    items = queue_edit(lambda items: list(items))
+    items = queue_edit(lambda items, meta: list(items))
     return items if all_items else [i for i in items if i["state"] in ("pending", "working")]
 
 
 def queue_prune():
-    def prune(items):
+    def prune(items, meta):
         keep = [i for i in items if i["state"] in ("pending", "working")]
         removed = len(items) - len(keep)
         items[:] = keep

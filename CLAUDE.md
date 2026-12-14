@@ -16,7 +16,7 @@ Soulseek, and report one line per track. Run `bin/tunefetch-cli` from this check
 - `src/tunefetch/`: `cli.py` (argparse, output), `pipeline.py` (request → tracks → Soulseek →
   fallback → tags), `soulseek.py` (slskd API, ranking, query variants), `resolve.py` (links),
   `youtube.py` (yt-dlp), `metadata.py` (Deezer/iTunes/source page, ffmpeg tagging), `store.py`
-  (queue.jsonl, failed.log), `config.py` (env / config file), `tools.py` (finds or fetches yt-dlp,
+  (queue.jsonl, downloads.log), `config.py` (env / config file), `tools.py` (finds or fetches yt-dlp,
   ffmpeg, the JS runtime), `slskd_local.py` (the slskd that setup installs and starts),
   `setup_wizard.py` (`tunefetch-cli setup`). `install.sh` is the one-line installer (uv tool).
 - Standard library only in the code. The only package dependencies are yt-dlp and deno (programs

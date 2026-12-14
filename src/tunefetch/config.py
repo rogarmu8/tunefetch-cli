@@ -19,7 +19,7 @@ def user_config_path():
 
 
 def data_dir():
-    """Where setup keeps slskd, its downloads, the queue and failed.log."""
+    """Where setup keeps slskd, its downloads, the queue and the logs."""
     base = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
     return os.path.join(base, "tunefetch")
 
@@ -73,7 +73,10 @@ def load(output_dir=None):
     S.slskd_pass = get("SLSKD_WEB_PASS", "slskd")
     S.output_dir = os.path.abspath(output_dir) if output_dir else p(get("OUTPUT_DIR", "music"))
     S.downloads_dir = p(get("SLSKD_DOWNLOADS_HOST_DIR", "data/downloads"))
-    S.failed_log = p(get("FAILED_LOG", "failed.log"))
+    # configs written before downloads.log existed only name FAILED_LOG: keep the log in that folder
+    legacy = get("FAILED_LOG")
+    S.downloads_log = p(get("DOWNLOADS_LOG", os.path.join(os.path.dirname(legacy), "downloads.log")
+                            if legacy else "downloads.log"))
     S.queue_file = p(get("QUEUE_FILE", "queue.jsonl"))
     S.yt_format = get("YT_FORMAT", "mp3").lower()
     # managed slskd: `tunefetch-cli setup` installed it and the CLI starts it when needed

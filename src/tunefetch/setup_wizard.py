@@ -82,10 +82,12 @@ def run(a):
         "SLSKD_LISTEN_PORT": str(listen),
         "SLSKD_DOWNLOADS_HOST_DIR": os.path.join(data, "downloads"),
         "QUEUE_FILE": old.get("QUEUE_FILE") or os.path.join(data, "queue.jsonl"),
-        "FAILED_LOG": old.get("FAILED_LOG") or os.path.join(data, "failed.log"),
+        "DOWNLOADS_LOG": old.get("DOWNLOADS_LOG") or os.path.join(
+            os.path.dirname(old["FAILED_LOG"]) if old.get("FAILED_LOG") else data, "downloads.log"),
         "YT_FORMAT": old.get("YT_FORMAT") or "mp3",
     }
-    keep = {k: v for k, v in old.items() if k not in vals}  # settings added by hand survive a rerun
+    # settings added by hand survive a rerun; FAILED_LOG is obsolete (downloads.log replaced it)
+    keep = {k: v for k, v in old.items() if k not in vals and k != "FAILED_LOG"}
     os.makedirs(os.path.dirname(path), exist_ok=True)
     fd = os.open(path + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)  # holds the password
     with os.fdopen(fd, "w", encoding="utf-8") as f:

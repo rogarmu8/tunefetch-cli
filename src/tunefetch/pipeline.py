@@ -26,19 +26,36 @@ def _is_media_url(url):
     return bool(url) and bool(re.search(r"youtu|soundcloud", urllib.parse.urlparse(url).netloc))
 
 
+def origin_quality(res):
+    """`soulseek - flac`, `soulseek - mp3 320k`, `youtube - mp3 320k`, `soundcloud - opus 128k`."""
+    frm = res.get("from") or ""
+    if frm.startswith("soulseek"):
+        origin = "soulseek"
+        fmt = os.path.splitext(res.get("file") or "")[1].lstrip(".").lower() or res.get("tier", "")
+    else:
+        host = urllib.parse.urlparse(frm).netloc
+        origin = "soundcloud" if "soundcloud" in host else "youtube"
+        fmt = res.get("codec") or os.path.splitext(res.get("file") or "")[1].lstrip(".").lower()
+    br = res.get("bitrate")
+    return f"{origin} - {fmt}" + (f" {br}k" if br and fmt != "flac" else "")
+
+
 def _finish(res, t, opts, path, source_url):
     if opts.extend_metadata:
         res["metadata"] = metadata.enrich(path, t["artist"], t["title"], t.get("duration"),
                                           t.get("album"), source_url)
-    store.unlog_failure(t["artist"], t["title"])
+    store.log_download(True, t["artist"], t["title"], origin_quality(res))
     return res
 
 
 def _fail(res, t, opts):
     if opts.youtube_fallback and opts.log_failures:  # end of the pipeline: record it
-        reason = res.get("youtube") or res.get("error") or res.get("soulseek") or ""
-        store.log_failure(t["artist"], t["title"], res["status"], reason, t.get("source_url"))
-        res["logged_to"] = S.failed_log
+        why = "not found on soulseek" if res.get("soulseek") == "not_found" else "soulseek downloads failed"
+        why += f"; youtube: {str(res.get('youtube') or res['status'])[:150]}"
+        if t.get("source_url"):
+            why += f"; source: {t['source_url']}"
+        store.log_download(False, t["artist"], t["title"], why)
+        res["logged_to"] = S.downloads_log
     return res
 
 

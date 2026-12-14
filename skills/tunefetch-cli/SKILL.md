@@ -38,7 +38,8 @@ What one fetch does on its own:
 - Tries up to 6 candidates, skipping peers that stall.
 - Falls back to the user's YouTube/SoundCloud link. If that fails (DRM, removed), it searches
   YouTube, preferring official "Artist - Topic" audio.
-- Tags the file and records a final failure in `failed.log`.
+- Tags the file and writes one line to `downloads.log` (`OK | Artist - Title | soulseek - flac`,
+  or `FAILED | Artist - Title | why`).
 
 Options (booleans take `true`/`false`; a bare flag means true):
 
@@ -50,7 +51,7 @@ Options (booleans take `true`/`false`; a bare flag means true):
 | `--youtube-fallback` | true | allow the YouTube/SoundCloud fallback |
 | `--force` | false | replace a file that is already there (only when the user asks to upgrade/replace) |
 | `--any-format` | false | accept other formats than flac/mp3 from Soulseek |
-| `--log-failures` | true | append final failures to `failed.log` |
+| `--log-failures` | true | write final failures to `downloads.log` |
 | `--album`, `--tries 6`, `--stall 60`, `--timeout 15`, `--max-wait 900`, `--output-dir` | | |
 
 Exit codes: `0` ok or `exists`, `2` not found / failed (or a playlist with failures), `3` slskd
@@ -63,7 +64,7 @@ Albums, playlists and sets give `{status: ok|partial|failed, summary, tracks: [r
 
 Other commands: `setup`, `slskd start|stop|restart|status|log`, `status`, `resolve URL` (names + length, no download), `search --artist A
 --title T` (ranked candidates, no download), `tag FILE --artist A --title T [--source-url U]`,
-`queue add|next|done|list|prune|run`, `failed list|add`. Full reference: [reference.md](reference.md).
+`queue add|next|done|list|prune|run`, `log`, `failed list|add`. Full reference: [reference.md](reference.md).
 
 ## Workflow
 
@@ -72,7 +73,8 @@ Other commands: `setup`, `slskd start|stop|restart|status|log`, `status`, `resol
    name>" ...` with one argument per request. If a message arrives while you're busy, queue it,
    say "queued" in a few words, and **finish the current item first**. Then loop: `queue next` →
    fetch → `queue done <id>` (`--failed --note "why"` if nothing was downloaded), until `queue
-   next` returns `{"status": "empty"}`. `queue next` hands back an unfinished item first, so after
+   next` returns `{"status": "empty"}`. Closed requests leave the queue; the history is in
+   `downloads.log` (`tunefetch-cli log`). `queue next` hands back an unfinished item first, so after
    an interruption just continue. An album or playlist is one queue item.
 3. **Get the names right.** This decides whether Soulseek finds the track.
    - **Spotify:** `tunefetch-cli --url <link>` directly. Spotify's names are reliable.

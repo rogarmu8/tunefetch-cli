@@ -2,7 +2,7 @@
 data/
 music/
 __pycache__/
-failed.log
+downloads.log
 queue.jsonl
 *.egg-info/
 build/

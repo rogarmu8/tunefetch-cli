@@ -49,7 +49,7 @@ Fallback order:
 | `soulseek`, `youtube` | why each stage failed, when they did |
 | `metadata` | `{tagged, sources: [deezer:ID, itunes:ID, <url>], cover, album, date, genre, isrc, bpm, label, track, disc}` |
 | `parsed_from` | the raw upload title the names came from (check it) |
-| `logged_to` | set when the failure was written to `failed.log` |
+| `logged_to` | set when the failure was written to `downloads.log` |
 
 ## Commands
 
@@ -63,10 +63,26 @@ Fallback order:
 | `tag FILE --artist A --title T [--duration S] [--album ALB] [--source-url U]` | (re)tag an existing file |
 | `queue add TEXT...` | append requests |
 | `queue next` | claim the oldest open request; `{"status": "empty"}` when done |
-| `queue done ID [--failed] [--note N]` | close a request |
-| `queue list [--all]`, `queue prune` | show open requests / drop finished ones |
+| `queue done ID [--failed] [--note N]` | close a request. It leaves the queue either way; `downloads.log` keeps the history |
+| `queue list [--all]`, `queue prune` | show open requests / drop closed ones left by older versions |
 | `queue run [fetch options]` | fetch every open request unattended. It takes requests as-is, so the names aren't checked |
-| `failed list` / `failed add --artist A --title T [--reason R] [--source-url U]` | `failed.log` |
+| `log [--limit N]` | the download history, last 50 lines by default (`0` = all) |
+| `failed list` / `failed add --artist A --title T [--reason R] [--source-url U]` | tracks still missing (last line in `downloads.log` is FAILED) / record one you gave up on as a FAILED line |
+
+## downloads.log
+
+One line per finished track, appended, never rewritten:
+
+```
+OK     | Daft Punk - One More Time | soulseek - flac | 2026-12-14 10:12:13
+OK     | Rick Astley - Never Gonna Give You Up | youtube - mp3 320k | 2026-12-14 10:13:40
+FAILED | Someone - Rare Edit | not found on soulseek; youtube: no matching youtube result | 2026-12-14 10:15:01
+```
+
+Origin is `soulseek`, `youtube` or `soundcloud`; quality is the file format plus the bitrate for
+lossy files. FAILED lines are written only at the end of the pipeline (not for
+`--youtube-fallback=false` attempts, which you retry), and by `failed add`. `exists` results are
+not logged.
 
 ## Metadata
 
@@ -81,7 +97,7 @@ ffmpeg with a stream copy, with no re-encode. Covers are embedded in MP3, FLAC a
 
 `SOULSEEK_USERNAME`, `SOULSEEK_PASSWORD`, `SLSKD_URL` (http://localhost:5030),
 `SLSKD_WEB_USER` / `SLSKD_WEB_PASS` or `SLSKD_API_KEY`, `OUTPUT_DIR` (music),
-`SLSKD_DOWNLOADS_HOST_DIR` (data/downloads), `YT_FORMAT` (mp3), `FAILED_LOG` (failed.log),
+`SLSKD_DOWNLOADS_HOST_DIR` (data/downloads), `YT_FORMAT` (mp3), `DOWNLOADS_LOG` (downloads.log),
 `QUEUE_FILE` (queue.jsonl). Relative paths are relative to the config file's folder.
 
 Set by `setup`: `SLSKD_MANAGED=true` (tunefetch downloads, starts and stops slskd itself, with
@@ -91,3 +107,32 @@ its files in `~/.local/share/tunefetch/`) and `SLSKD_LISTEN_PORT` (50300, the So
 Programs: yt-dlp and deno come with the install as Python packages; ffmpeg, deno/node/bun and
 yt-dlp on PATH are used when there's no packaged copy (a checkout). Without ffmpeg on PATH, a
 static build is downloaded once to `~/.local/share/tunefetch/ffmpeg/`.
+
+## Install details
+
+`install.sh` installs [uv](https://docs.astral.sh/uv) if missing (it brings its own Python), then
+tunefetch-cli with yt-dlp and deno as one isolated tool in `~/.local/bin`, and runs
+`tunefetch-cli setup`. It doesn't install this skill: copy `skills/tunefetch-cli/` to your agent's
+skills folder (e.g. `~/.claude/skills/`). Setup
+downloads [slskd](https://github.com/slskd/slskd) and starts it in the background, and downloads
+ffmpeg once (~140 MB) if it isn't on PATH. Unattended:
+`curl -fsSL .../install.sh | SOULSEEK_USERNAME=me SOULSEEK_PASSWORD=secret sh`.
+
+| | |
+|---|---|
+| config | `~/.config/tunefetch/config.env` (rerun `tunefetch-cli setup` to change it) |
+| slskd, its downloads, queue, `downloads.log`, ffmpeg | `~/.local/share/tunefetch/` |
+| slskd web UI | http://127.0.0.1:5030 (login in the config) |
+
+Uninstall (the music folder stays):
+`tunefetch-cli slskd stop; uv tool uninstall tunefetch-cli; rm -rf ~/.config/tunefetch ~/.local/share/tunefetch`
+
+From a checkout with slskd in Docker (needs Python ≥ 3.11, yt-dlp, ffmpeg, deno or node, Docker):
+
+```bash
+git clone https://github.com/rogarmu8/tunefetch-cli && cd tunefetch-cli
+cp .env.example .env          # SOULSEEK_USERNAME / SOULSEEK_PASSWORD
+mkdir -p data/slskd data/downloads music
+docker compose up -d
+bin/tunefetch-cli status      # "ok"; uses the checkout's .env, music/, queue and log
+```

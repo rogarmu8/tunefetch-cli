@@ -14,7 +14,7 @@ from . import __version__, config, metadata, pipeline, setup_wizard, slskd_local
 from .resolve import resolve
 from .util import SlskdUnreachable, log
 
-COMMANDS = ("setup", "slskd", "status", "resolve", "search", "tag", "queue", "failed")
+COMMANDS = ("setup", "slskd", "status", "resolve", "search", "tag", "queue", "log", "failed")
 
 EPILOG = """commands:
   setup                       first run: Soulseek login, music folder, install + start slskd
@@ -23,8 +23,9 @@ EPILOG = """commands:
   resolve URL                 link -> artist / title / duration (no download)
   search --title T ...        ranked Soulseek candidates (no download)
   tag FILE --title T ...      look up metadata and (re)tag an existing file
-  queue add|next|done|list|prune|run   request queue (queue.jsonl)
-  failed list|add             tracks that could not be downloaded (failed.log)
+  queue add|next|done|list|prune|run   request queue (queue.jsonl); closed requests leave it
+  log [--limit N]             download history: OK / FAILED, track, origin - quality (downloads.log)
+  failed list|add             tracks still missing: FAILED in downloads.log, not downloaded since
 
 booleans take true/false (also yes/no, 1/0); a bare flag means true.
 exit codes: 0 ok / already there, 2 not found or failed, 3 slskd unreachable, 1 other errors.
@@ -67,7 +68,7 @@ def add_fetch_args(p):
     add_bool(p, "--youtube-fallback", True, "use YouTube / the SoundCloud link when Soulseek has nothing")
     add_bool(p, "--force", False, "download again and replace a file that is already there")
     add_bool(p, "--any-format", False, "also accept other formats than flac/mp3 from Soulseek")
-    add_bool(p, "--log-failures", True, "append final failures to failed.log")
+    add_bool(p, "--log-failures", True, "write final failures to downloads.log")
     p.add_argument("--tries", type=int, default=6, help="Soulseek candidates to try (default: 6)")
     p.add_argument("--stall", type=int, default=60, help="give up on a peer after N s without progress (default: 60)")
     p.add_argument("--max-wait", type=int, default=900, help="max seconds per download (default: 900)")
@@ -118,21 +119,24 @@ def command_parser(cmd):
         a = sub.add_parser("add", help="append requests (links or names), one per argument")
         a.add_argument("items", nargs="+")
         sub.add_parser("next", help="claim the oldest open request (resumes an unfinished one first)")
-        d = sub.add_parser("done", help="mark a request finished")
+        d = sub.add_parser("done", help="close a request (it leaves the queue; downloads.log has the history)")
         d.add_argument("id", type=int)
         add_bool(d, "--failed", False, "nothing could be downloaded")
         d.add_argument("--note")
         ls = sub.add_parser("list", help="open requests")
-        add_bool(ls, "--all", False, "include finished ones")
-        sub.add_parser("prune", help="drop finished requests")
+        add_bool(ls, "--all", False, "include closed ones left by older versions")
+        sub.add_parser("prune", help="drop closed requests left by older versions")
         r = sub.add_parser("run", help="fetch every open request in order, unattended")
         add_fetch_args(r)
         for sp in sub.choices.values():
             if sp is not r:
                 add_common(sp)
+    elif cmd == "log":
+        p.add_argument("--limit", type=int, default=50, help="last N lines (default: 50; 0 = all)")
+        add_common(p)
     elif cmd == "failed":
         sub = p.add_subparsers(dest="action", required=True)
-        add_common(sub.add_parser("list", help="show failed.log"))
+        add_common(sub.add_parser("list", help="tracks still missing (from downloads.log)"))
         a = sub.add_parser("add", help="record a track you gave up on")
         a.add_argument("--artist", default="")
         a.add_argument("--title", required=True)
@@ -175,6 +179,9 @@ def emit(obj, code, as_json, cmd):
         out = render_text(obj)
     elif cmd == "setup":
         out = setup_wizard.render(obj)
+    elif cmd == "log":
+        out = "\n".join(" | ".join([e["result"].ljust(6), e["track"], e["detail"], e["time"]])
+                        for e in obj["entries"]) or f"nothing logged yet ({obj['file']})"
     elif cmd == "slskd" and "log" in obj and isinstance(obj["log"], str) and "\n" in obj["log"]:
         out = obj["log"]
     else:
@@ -240,11 +247,14 @@ def run_command(cmd, a):
         m = metadata.enrich(a.file, a.artist, a.title, a.duration, a.album, a.source_url)
         return {"status": "ok" if m.get("tagged") else "error", "file": a.file, "metadata": m}, \
             (0 if m.get("tagged") else 1)
+    if cmd == "log":
+        return {"status": "ok", "file": config.S.downloads_log, "entries": store.read_downloads(a.limit)}, 0
     if cmd == "failed":
         if a.action == "add":
-            store.log_failure(a.artist, a.title, "gave_up", a.reason, a.source_url)
-            return {"status": "logged", "file": config.S.failed_log}, 0
-        return {"status": "ok", "file": config.S.failed_log, "failures": store.read_failures()}, 0
+            why = f"gave up: {a.reason}" if a.reason else "gave up"
+            store.log_download(False, a.artist, a.title, why + (f"; source: {a.source_url}" if a.source_url else ""))
+            return {"status": "logged", "file": config.S.downloads_log}, 0
+        return {"status": "ok", "file": config.S.downloads_log, "failures": store.still_missing()}, 0
     if cmd == "queue":
         if a.action == "add":
             new, n = store.queue_add(a.items)

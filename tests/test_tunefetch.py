@@ -87,12 +87,12 @@ class QueueAndFailures(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         os.environ.update(QUEUE_FILE=os.path.join(self.tmp.name, "q.jsonl"),
-                          FAILED_LOG=os.path.join(self.tmp.name, "failed.log"),
+                          DOWNLOADS_LOG=os.path.join(self.tmp.name, "downloads.log"),
                           OUTPUT_DIR=os.path.join(self.tmp.name, "music"))
         config.load()
 
     def tearDown(self):
-        for k in ("QUEUE_FILE", "FAILED_LOG", "OUTPUT_DIR"):
+        for k in ("QUEUE_FILE", "DOWNLOADS_LOG", "OUTPUT_DIR"):
             os.environ.pop(k)
         self.tmp.cleanup()
 
@@ -103,17 +103,39 @@ class QueueAndFailures(unittest.TestCase):
         self.assertEqual((item["request"], left), ("a", 1))
         self.assertEqual(store.queue_next()[0]["request"], "a")  # unfinished item is handed back first
         store.queue_done(1)
+        self.assertEqual([i["id"] for i in store.queue_list(all_items=True)], [2])  # closed: removed
         self.assertEqual(store.queue_next()[0]["request"], "b")
         store.queue_done(2, failed=True, note="x")
         self.assertIsNone(store.queue_next()[0])
-        self.assertEqual(store.queue_prune(), 2)
+        self.assertEqual(store.queue_list(all_items=True), [])  # failed ones leave too
+        self.assertEqual(store.queue_add(["c"])[0][0]["id"], 3)  # ids never repeat, even on an empty queue
 
-    def test_failed_log(self):
-        store.log_failure("A", "T", "not_found", "r", "u")
-        store.log_failure("B", "U", "failed")
-        self.assertEqual([r["track"] for r in store.read_failures()], ["A - T", "B - U"])
-        store.unlog_failure("A", "T")
-        self.assertEqual([r["track"] for r in store.read_failures()], ["B - U"])
+    def test_downloads_log(self):
+        store.log_download(True, "Daft Punk", "One More Time", "soulseek - flac")
+        store.log_download(False, "A", "B | C", "not found on soulseek; youtube: x")
+        with open(config.S.downloads_log) as f:
+            first = f.readline()
+        self.assertTrue(first.startswith("OK     | Daft Punk - One More Time | soulseek - flac | "))
+        rows = store.read_downloads()
+        self.assertEqual([(r["result"], r["track"]) for r in rows], [("OK", "Daft Punk - One More Time"),
+                                                                      ("FAILED", "A - B / C")])
+        self.assertEqual(len(store.read_downloads(limit=1)), 1)
+
+    def test_origin_quality(self):
+        oq = pipeline.origin_quality
+        self.assertEqual(oq({"from": "soulseek:u", "file": "/m/x.flac", "bitrate": 900}), "soulseek - flac")
+        self.assertEqual(oq({"from": "soulseek:u", "file": "/m/x.mp3", "bitrate": 320}), "soulseek - mp3 320k")
+        self.assertEqual(oq({"from": "https://www.youtube.com/watch?v=1", "file": "/m/x.mp3", "codec": "mp3",
+                             "bitrate": 320}), "youtube - mp3 320k")
+        self.assertEqual(oq({"from": "https://soundcloud.com/a/b", "file": "/m/x.opus", "codec": "opus",
+                             "bitrate": 128}), "soundcloud - opus 128k")
+
+    def test_still_missing(self):
+        store.log_download(False, "A", "T", "not found")
+        store.log_download(False, "B", "U", "failed")
+        self.assertEqual([r["track"] for r in store.still_missing()], ["A - T", "B - U"])
+        store.log_download(True, "a", "t", "soulseek - flac")  # downloaded later: no longer missing
+        self.assertEqual([r["track"] for r in store.still_missing()], ["B - U"])
 
     def test_tracks_for_text(self):
         a = cli.fetch_parser().parse_args(["Heatzy & Mahesh - Raw Tang"])

@@ -5,7 +5,7 @@ import sys
 
 ROOT = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..")
 sys.path.insert(0, os.path.join(ROOT, "src"))
-# running from a checkout: use the checkout's .env (and so its music/, data/, queue, failed.log)
+# running from a checkout: use the checkout's .env (and so its music/, data/, queue, downloads.log)
 if not os.environ.get("TUNEFETCH_CONFIG") and os.path.isfile(os.path.join(ROOT, ".env")):
     os.environ["TUNEFETCH_CONFIG"] = os.path.abspath(os.path.join(ROOT, ".env"))
 from tunefetch.cli import main  # noqa: E402

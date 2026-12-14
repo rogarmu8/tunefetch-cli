@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="tunefetch">
+  <!-- a terminal prompt and a note: the CLI that fetches music -->
+  <rect width="128" height="128" rx="28" fill="#121212"/>
+  <polyline points="24,38 51,64 24,90" fill="none" stroke="#2BE36B" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/>
+  <ellipse cx="76" cy="88" rx="15.5" ry="11.5" transform="rotate(-25 76 88)" fill="#2BE36B"/>
+  <path fill="#2BE36B" d="M82 88V26H90.6C90.6 26 92 33 98 38C104 43 111 49 110 60C109.5 67 106 73 101 78C100 79 98.5 78 99.3 76.6C102.5 71 103.5 65 101 59.5C98.5 54 94 51.5 90.6 50V88Z"/>
+</svg>
