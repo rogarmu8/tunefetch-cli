@@ -10,9 +10,26 @@ tags the file with album, cover art, ISRC, BPM and label.
 curl -fsSL https://raw.githubusercontent.com/rogarmu8/tunefetch-cli/master/install.sh | sh
 ```
 
-Works on Linux and macOS (Windows: inside WSL), and needs nothing installed first. It asks for a
-Soulseek username and password (a new name is registered on first login) and a music folder.
-Rerun it to update.
+Works on Linux and macOS (Windows: inside WSL), and needs nothing installed first. Rerun it to
+update. At the end it runs the setup below.
+
+## Setup
+
+```bash
+tunefetch-cli setup
+```
+
+It asks for:
+
+- **Soulseek username and password.** No sign-up needed: pick a name nobody uses yet and it's
+  registered on the first login. If the name is taken, setup says it couldn't log in; run it
+  again with another one.
+- **Music folder**, where tracks go (default `~/Music/tunefetch`). It's shared back on Soulseek,
+  as is the custom there.
+
+Then it downloads slskd (the Soulseek client) and starts it in the background, and downloads
+ffmpeg if you don't have it. Run `setup` again any time to change your answers; your settings
+are in `~/.config/tunefetch/config.env`.
 
 ## Use
 
@@ -31,6 +48,22 @@ Using a coding agent? Give it the skill in
 [skills/tunefetch-cli/SKILL.md](skills/tunefetch-cli/SKILL.md) (for Claude Code, copy that folder
 to `~/.claude/skills/`). Then paste links into the chat: it queues them, fixes up the names and
 fetches each track.
+
+## How it works
+
+```mermaid
+flowchart LR
+    A[link or name] --> B[artist, title,<br/>length]
+    B --> C[Soulseek<br/>FLAC › MP3 320 › MP3]
+    C -->|not found| D[YouTube /<br/>SoundCloud]
+    C --> E[tags + cover<br/>Deezer · iTunes]
+    D --> E
+    E --> F[music folder<br/>+ downloads.log]
+```
+
+Links are read for the track names (Spotify, YouTube, SoundCloud; albums and playlists become
+one entry per track). Soulseek is searched with a few spellings of the name, and files must match
+the title and the length. YouTube or SoundCloud is only used when Soulseek has nothing.
 
 `tunefetch-cli --help` lists the options. The full reference is in
 [reference.md](skills/tunefetch-cli/reference.md).
