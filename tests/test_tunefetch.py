@@ -1,0 +1,135 @@
+"""Offline unit tests: python3 -m unittest discover -s tests"""
+import argparse
+import os
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
+
+from tunefetch import cli, config, pipeline, store  # noqa: E402
+from tunefetch.metadata import same_track  # noqa: E402
+from tunefetch.resolve import clean_title, clean_url, split_artist_title  # noqa: E402
+from tunefetch.soulseek import queries_for, rank  # noqa: E402
+
+
+def resp(user, *files, free=True):
+    return {"username": user, "hasFreeUploadSlot": free, "queueLength": 0, "uploadSpeed": 1000,
+            "files": [{"filename": f, "size": 8_000_000, "length": ln, "bitRate": br, "extension": f.rsplit(".", 1)[1]}
+                      for f, ln, br in files]}
+
+
+class Booleans(unittest.TestCase):
+    def test_values(self):
+        for v in ("true", "True", "1", "yes", "on"):
+            self.assertTrue(cli.boolean(v))
+        for v in ("false", "0", "no", "off"):
+            self.assertFalse(cli.boolean(v))
+        with self.assertRaises(argparse.ArgumentTypeError):
+            cli.boolean("tru")
+
+    def test_flags(self):
+        p = cli.fetch_parser()
+        a = p.parse_args(["--title", "x"])
+        self.assertTrue(a.extend_metadata)
+        self.assertTrue(a.youtube_fallback)
+        self.assertFalse(a.force)
+        a = p.parse_args(["--title", "x", "--extend-metadata=false", "--force", "--youtube-fallback", "no"])
+        self.assertFalse(a.extend_metadata)
+        self.assertTrue(a.force)
+        self.assertFalse(a.youtube_fallback)
+
+
+class Parsing(unittest.TestCase):
+    def test_clean_title(self):
+        self.assertEqual(clean_title("mercromina club rmx **FREE DL**"), "mercromina club rmx")
+        self.assertEqual(clean_title("Song (Official Video) [HD]"), "Song")
+        self.assertEqual(clean_title("Para No Verte + (Videoclip Oficial)"), "Para No Verte +")
+        self.assertEqual(clean_title("Track (X Remix)"), "Track (X Remix)")
+
+    def test_split(self):
+        self.assertEqual(split_artist_title("Heatzy & Mahesh - Raw Tang"), ("Heatzy & Mahesh", "Raw Tang"))
+        self.assertEqual(split_artist_title("Innerbloom", "RÜFÜS DU SOL - Topic"), ("RÜFÜS DU SOL", "Innerbloom"))
+
+    def test_clean_url(self):
+        self.assertEqual(clean_url("https://soundcloud.com/a/b?in=x/sets/y&si=1&utm_source=c"),
+                         "https://soundcloud.com/a/b")
+        self.assertEqual(clean_url("https://www.youtube.com/watch?v=abc&si=zz&t=3"),
+                         "https://www.youtube.com/watch?v=abc")
+
+
+class Matching(unittest.TestCase):
+    def test_queries(self):
+        q = queries_for("Noise Mafia, PETERBLUE & Tokischa", "Miami Remix (Vice City)")
+        self.assertEqual(q[0], "Noise Mafia Miami Remix")
+        q = queries_for("Mercromina Club", "La Nasa Siempre Manda Cohetes (Juan Figura Remix)")
+        self.assertIn("Juan Figura La Nasa Siempre Manda Cohetes", q)
+        self.assertEqual(len(q), len(set(q)))
+        self.assertEqual(queries_for("A", "B", "custom")[0], "custom")
+
+    def test_rank_prefers_flac_and_filters(self):
+        r = [resp("u1", ("Music\\Artist - Song.mp3", 200, 320)),
+             resp("u2", ("Music\\Artist - Song.flac", 201, 900)),
+             resp("u3", ("Music\\Artist - Song (Live).flac", 200, 900)),
+             resp("u4", ("Music\\Artist - Song.flac", 300, 900)),
+             resp("u5", ("Music\\Other - Song.flac", 200, 900))]
+        c = rank(r, "Artist", "Song", duration=200)
+        self.assertEqual([x["username"] for x in c], ["u2", "u1", "u3"])  # u4 wrong length, u5 wrong artist
+        self.assertTrue(c[-1]["version_mismatch"])
+
+    def test_same_track(self):
+        self.assertTrue(same_track("Space 92", "Dimension", 228, "Space 92", "Dimension", 230))
+        self.assertFalse(same_track("Space 92", "Dimension", 228, "Space 92", "Dimension (Remix)", 228))
+        self.assertFalse(same_track("Space 92", "Dimension", 228, "Space 92", "Dimension", 300))
+
+
+class QueueAndFailures(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        os.environ.update(QUEUE_FILE=os.path.join(self.tmp.name, "q.jsonl"),
+                          FAILED_LOG=os.path.join(self.tmp.name, "failed.log"),
+                          OUTPUT_DIR=os.path.join(self.tmp.name, "music"))
+        config.load()
+
+    def tearDown(self):
+        for k in ("QUEUE_FILE", "FAILED_LOG", "OUTPUT_DIR"):
+            os.environ.pop(k)
+        self.tmp.cleanup()
+
+    def test_queue_flow(self):
+        new, n = store.queue_add(["a", "b"])
+        self.assertEqual(([i["id"] for i in new], n), ([1, 2], 2))
+        item, left = store.queue_next()
+        self.assertEqual((item["request"], left), ("a", 1))
+        self.assertEqual(store.queue_next()[0]["request"], "a")  # unfinished item is handed back first
+        store.queue_done(1)
+        self.assertEqual(store.queue_next()[0]["request"], "b")
+        store.queue_done(2, failed=True, note="x")
+        self.assertIsNone(store.queue_next()[0])
+        self.assertEqual(store.queue_prune(), 2)
+
+    def test_failed_log(self):
+        store.log_failure("A", "T", "not_found", "r", "u")
+        store.log_failure("B", "U", "failed")
+        self.assertEqual([r["track"] for r in store.read_failures()], ["A - T", "B - U"])
+        store.unlog_failure("A", "T")
+        self.assertEqual([r["track"] for r in store.read_failures()], ["B - U"])
+
+    def test_tracks_for_text(self):
+        a = cli.fetch_parser().parse_args(["Heatzy & Mahesh - Raw Tang"])
+        _, t = pipeline.tracks_for(a)
+        self.assertEqual((t[0]["artist"], t[0]["title"]), ("Heatzy & Mahesh", "Raw Tang"))
+        a = cli.fetch_parser().parse_args(["--url", "https://soundcloud.com/x/y?si=1", "--artist", "A", "--title", "T"])
+        _, t = pipeline.tracks_for(a)
+        self.assertEqual(t[0]["source_url"], "https://soundcloud.com/x/y")
+
+    def test_exists_short_circuits(self):
+        os.makedirs(config.S.output_dir)
+        open(os.path.join(config.S.output_dir, "A - T.flac"), "w").close()
+        a = cli.fetch_parser().parse_args(["--artist", "A", "--title", "t"])  # case-insensitive
+        res, code = pipeline.fetch(a)
+        self.assertEqual((res["status"], code), ("exists", 0))
+
+
+if __name__ == "__main__":
+    unittest.main()

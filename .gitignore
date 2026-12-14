@@ -2,3 +2,8 @@
 data/
 music/
 __pycache__/
+failed.log
+queue.jsonl
+*.egg-info/
+build/
+dist/

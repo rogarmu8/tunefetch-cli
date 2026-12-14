@@ -1,8 +1,9 @@
-# slskd = the Soulseek client daemon. slsk.py talks to its REST API.
+# slskd = the Soulseek client daemon. tunefetch-cli talks to its REST API.
+name: tunefetch-cli
 services:
   slskd:
     image: slskd/slskd:latest
-    container_name: soulseek-agent-slskd
+    container_name: tunefetch-slskd
     restart: unless-stopped
     user: "${PUID:-1000}:${PGID:-1000}"
     ports:
