@@ -52,7 +52,7 @@ def status():
     s = Slskd()
     st = s.call("/server")
     ok = bool(st and st.get("isLoggedIn"))
-    return {"status": "ok" if ok else "not_logged_in", "server": st, "output_dir": S.output_dir,
+    return {"status": "ok" if ok else "not_logged_in", "server": st, "output_dir": S.output_template or S.output_dir, "sharing": S.share,
             "downloads_dir": S.downloads_dir, "config_file": S.config_file}, (0 if ok else 1)
 
 

@@ -25,7 +25,16 @@ It asks for:
   registered on the first login. If the name is taken, setup says it couldn't log in; run it
   again with another one.
 - **Music folder**, where tracks go (default `~/Music/tunefetch`). It's shared back on Soulseek,
-  as is the custom there.
+  as is the custom there; to stop that, set `SOULSEEK_SHARE=false` in the config and run
+  `tunefetch-cli slskd restart`. It can sort tracks into subfolders with placeholders:
+
+  | placeholder | becomes | example folder | result |
+  |---|---|---|---|
+  | `%A` | artist | `~/Music/%A` | `~/Music/Daft Punk/` |
+  | `%G` | genre, or `UNTAGGED` | `~/Music/%G/%A` | `~/Music/Dance/Daft Punk/` |
+  | `%DD` `%MM` `%YY` `%YYYY` | download date | `~/Music/%DD-%MM-%YY` | `~/Music/14-12-26/` |
+
+  A track already anywhere under `~/Music` counts as downloaded.
 
 Then it downloads slskd (the Soulseek client) and starts it in the background, and downloads
 ffmpeg if you don't have it. Run `setup` again any time to change your answers; your settings

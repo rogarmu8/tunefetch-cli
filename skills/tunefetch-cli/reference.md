@@ -100,9 +100,21 @@ ffmpeg with a stream copy, with no re-encode. Covers are embedded in MP3, FLAC a
 `SLSKD_DOWNLOADS_HOST_DIR` (data/downloads), `YT_FORMAT` (mp3), `DOWNLOADS_LOG` (downloads.log),
 `QUEUE_FILE` (queue.jsonl). Relative paths are relative to the config file's folder.
 
+`OUTPUT_DIR` (and `--output-dir`) can hold placeholders, filled in per track when it's saved:
+`%DD` `%MM` `%YY` `%YYYY` (download date), `%A` (artist, else `Unknown Artist`), `%G` (genre
+from the lookup or the file's tag, the first one if several, else `UNTAGGED`). E.g.
+`~/Music/%G/%A` or `~/Music/%YYYY-%MM-%DD`. The part before the first placeholder is the root:
+tracks download and get tagged in `<root>/.tunefetch-incoming/` and then move to their folder,
+an existing `Artist - Title.*` anywhere under the root counts as `exists`, and the root is what
+slskd shares. `status` shows the template as `output_dir`.
+
 Set by `setup`: `SLSKD_MANAGED=true` (tunefetch downloads, starts and stops slskd itself, with
 its files in `~/.local/share/tunefetch/`) and `SLSKD_LISTEN_PORT` (50300, the Soulseek peer port).
 `setup` picks the next free ports if 5030 / 50300 are taken.
+
+`SOULSEEK_SHARE` (true): the managed slskd shares the music folder's root. `false` shares nothing
+(some peers refuse to upload to users who share nothing); run `tunefetch-cli slskd restart` after
+changing it. `status` shows `sharing`. With docker compose, edit `docker-compose.yml` instead.
 
 Programs: yt-dlp and deno come with the install as Python packages; ffmpeg, deno/node/bun and
 yt-dlp on PATH are used when there's no packaged copy (a checkout). Without ffmpeg on PATH, a

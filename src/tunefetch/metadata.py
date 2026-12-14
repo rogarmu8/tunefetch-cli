@@ -87,6 +87,15 @@ def meta_source(url):
             "cover": [t["url"] for t in reversed(thumbs[-3:])] or [e.get("thumbnail")]}
 
 
+def file_genre(path):
+    """The genre tag already in the file (e.g. from Soulseek or yt-dlp), or None."""
+    if not tools.ffprobe():
+        return None
+    p = subprocess.run([tools.ffprobe(), "-v", "error", "-show_entries", "format_tags=genre",
+                        "-of", "default=nw=1:nk=1", path], capture_output=True, text=True)
+    return p.stdout.strip().splitlines()[0] if p.stdout.strip() else None
+
+
 def has_cover(path):
     p = subprocess.run([tools.ffprobe(), "-v", "error", "-select_streams", "v", "-show_entries",
                         "stream=index", "-of", "csv=p=0", path], capture_output=True, text=True)

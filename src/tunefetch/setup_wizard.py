@@ -61,6 +61,8 @@ def run(a):
             if not (a.soulseek_pass or env_pw):
                 pw = ask_secret("Soulseek password", bool(old.get("SOULSEEK_PASSWORD")))
             if not a.music_dir:
+                log("Music folder. Placeholders make subfolders: %A artist, %G genre, "
+                    "%DD %MM %YY %YYYY date (e.g. ~/Music/%G/%A).")
                 out = ask("Music folder", out)
     except (EOFError, KeyboardInterrupt):
         return {"status": "error", "error": "setup cancelled"}, 1
@@ -85,6 +87,7 @@ def run(a):
         "DOWNLOADS_LOG": old.get("DOWNLOADS_LOG") or os.path.join(
             os.path.dirname(old["FAILED_LOG"]) if old.get("FAILED_LOG") else data, "downloads.log"),
         "YT_FORMAT": old.get("YT_FORMAT") or "mp3",
+        "SOULSEEK_SHARE": old.get("SOULSEEK_SHARE") or "true",  # false: share nothing back
     }
     # settings added by hand survive a rerun; FAILED_LOG is obsolete (downloads.log replaced it)
     keep = {k: v for k, v in old.items() if k not in vals and k != "FAILED_LOG"}
@@ -97,7 +100,7 @@ def run(a):
 
     os.environ["TUNEFETCH_CONFIG"] = path
     config.load()
-    res = {"status": "ok", "kind": "setup", "config_file": path, "music_dir": S.output_dir,
+    res = {"status": "ok", "kind": "setup", "config_file": path, "music_dir": S.output_template or S.output_dir,
            "slskd_url": S.slskd_url}
     try:
         slskd_local.install()

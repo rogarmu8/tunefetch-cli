@@ -3,6 +3,7 @@ import argparse
 import os
 import sys
 import tempfile
+import time
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
@@ -202,6 +203,11 @@ class Config(unittest.TestCase):
         self.assertEqual(slskd_local.port(), 5031)
         self.assertTrue(slskd_local.paths()["bin"].startswith(os.path.join(self.tmp.name, "data", "tunefetch")))
 
+    def test_share_setting(self):
+        self.assertTrue(config.load().share)  # on by default
+        self.write(config.user_config_path(), "SOULSEEK_SHARE=false\n")
+        self.assertFalse(config.load().share)
+
     def test_setup_needs_credentials_without_terminal(self):
         os.environ.pop("SOULSEEK_USERNAME", None)
         os.environ.pop("SOULSEEK_PASSWORD", None)
@@ -210,3 +216,28 @@ class Config(unittest.TestCase):
         res, code = setup_wizard.run(a)
         self.assertEqual(code, 1)
         self.assertFalse(os.path.exists(config.user_config_path()))
+
+
+class FolderTemplate(unittest.TestCase):
+    def test_split(self):
+        self.assertEqual(config.split_template("/m/music"), ("/m/music", None))
+        self.assertEqual(config.split_template("/m/music/%G/%A"), ("/m/music", "/m/music/%G/%A"))
+        self.assertEqual(config.split_template("/m/%DD-%MM-%YY/x"), ("/m", "/m/%DD-%MM-%YY/x"))
+
+    def test_fill(self):
+        when = time.mktime((2026, 3, 7, 12, 0, 0, 0, 0, -1))
+        f = config.folder_for
+        self.assertEqual(f("/m/%DD-%MM-%YY", when=when), "/m/07-03-26")
+        self.assertEqual(f("/m/%YYYY/%MM", when=when), "/m/2026/03")
+        self.assertEqual(f("/m/%G/%A", "AC/DC", "Hip-Hop/Rap"), "/m/Hip-Hop/AC_DC")
+        self.assertEqual(f("/m/%G", genre="House;Techno;Electro"), "/m/House")
+        self.assertEqual(f("/m/%G/%A", "", None), "/m/UNTAGGED/Unknown Artist")
+
+    def test_existing_file_searches_subfolders(self):
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, "Electro", "Daft Punk"))
+            open(os.path.join(d, "Electro", "Daft Punk", "Daft Punk - One More Time.flac"), "w").close()
+            config.S.output_dir, config.S.output_template = d, os.path.join(d, "%G", "%A")
+            self.assertTrue(pipeline.existing_file("daft punk - one more time").endswith(".flac"))
+            config.S.output_template = None  # plain folder: only the folder itself
+            self.assertIsNone(pipeline.existing_file("Daft Punk - One More Time"))

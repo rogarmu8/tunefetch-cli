@@ -40,11 +40,11 @@ def yt_pick(artist, title, duration):
     return best.get("url") or f"https://www.youtube.com/watch?v={best['id']}", None
 
 
-def yt_download(url, name):
+def yt_download(url, name, out_dir=None):
     mp3 = ["--audio-format", "mp3", "--audio-quality", "320K"]
     fmt = {"best": ["--audio-format", "best"], "mp3": mp3, "flac": ["--audio-format", "flac"]}.get(S.yt_format, mp3)
     cmd = tools.ytdlp_cmd("--no-playlist", "-f", "bestaudio/best", "-x", *fmt, "--embed-metadata",
-                          "--no-progress", "-o", os.path.join(S.output_dir, f"{name}.%(ext)s"),
+                          "--no-progress", "-o", os.path.join(out_dir or S.output_dir, f"{name}.%(ext)s"),
                           "--print", "after_move:filepath", url, need_ffmpeg=True)
     if not cmd:
         return None, "yt-dlp and ffmpeg are required for the youtube fallback"

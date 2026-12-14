@@ -55,7 +55,8 @@ def add_track_args(p, title_required=False):
 
 
 def add_common(p):
-    p.add_argument("--output-dir", help="where files go (default: OUTPUT_DIR from the config, or ./music)")
+    p.add_argument("--output-dir", help="where files go (default: OUTPUT_DIR from the config, or ./music). "
+                   "Placeholders make subfolders: %%DD %%MM %%YY %%YYYY (date), %%A (artist), %%G (genre)")
     p.add_argument("--json", type=boolean, nargs="?", const=True, default=None, metavar="BOOL",
                    help="JSON output (default: true when stdout is not a terminal)")
 

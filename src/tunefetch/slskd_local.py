@@ -122,6 +122,9 @@ def start(wait=60):
         return {"status": "running", "pid": pid(), "url": S.slskd_url}
     for d in (p["app"], p["downloads"], p["incomplete"], S.share_dir):
         os.makedirs(d, exist_ok=True)
+    # share what you download back (Soulseek etiquette), unless SOULSEEK_SHARE=false: with no shared
+    # dir slskd rescans and shares nothing, even if it shared before
+    share = {"SLSKD_SHARED_DIR": S.share_dir} if S.share else {}
     env = dict(os.environ,
                DOTNET_SYSTEM_GLOBALIZATION_INVARIANT="1",  # no libicu needed
                SLSKD_APP_DIR=p["app"], SLSKD_HTTP_PORT=str(port()), SLSKD_NO_HTTPS="true",
@@ -129,8 +132,7 @@ def start(wait=60):
                SLSKD_USERNAME=S.slskd_user, SLSKD_PASSWORD=S.slskd_pass,
                SLSKD_SLSK_USERNAME=S.soulseek_user, SLSKD_SLSK_PASSWORD=S.soulseek_pass,
                SLSKD_SLSK_LISTEN_PORT=str(S.slsk_listen_port),
-               SLSKD_DOWNLOADS_DIR=p["downloads"], SLSKD_INCOMPLETE_DIR=p["incomplete"],
-               SLSKD_SHARED_DIR=S.share_dir)  # share what you download back: Soulseek etiquette
+               SLSKD_DOWNLOADS_DIR=p["downloads"], SLSKD_INCOMPLETE_DIR=p["incomplete"], **share)
     log(f"slskd: starting on {S.slskd_url}")
     with open(p["log"], "ab") as lf:
         proc = subprocess.Popen([p["bin"]], cwd=os.path.dirname(p["bin"]), env=env, stdin=subprocess.DEVNULL,
@@ -190,4 +192,4 @@ def status():
     p = paths()
     return {"managed": True, "installed": installed(), "version": VERSION, "pid": pid(),
             "url": S.slskd_url, "api": api_up(), "log": p["log"], "downloads_dir": p["downloads"],
-            "shared_dir": S.share_dir}
+            "shared_dir": S.share_dir if S.share else None}

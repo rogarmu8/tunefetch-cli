@@ -4,22 +4,53 @@ import re
 import shutil
 import urllib.parse
 
-from . import metadata, soulseek, store, youtube
+from . import config, metadata, soulseek, store, youtube
 from .config import S
 from .resolve import clean_url, resolve, split_artist_title
 from .util import AUDIO_EXTS, is_url, log, track_name
 
 
+STAGING = ".tunefetch-incoming"  # with a folder template: download + tag here, then move
+
+
 def existing_file(name):
-    """A file in the output folder named `name.<audio ext>` (case-insensitive), if any."""
+    """A file named `name.<audio ext>` (case-insensitive) in the output folder, if any. With a folder
+    template (%A, %G, dates) every folder under its fixed root counts, so a track is fetched once."""
     if not os.path.isdir(S.output_dir):
         return None
     low = name.lower()
-    for f in os.listdir(S.output_dir):
-        stem, ext = os.path.splitext(f)
-        if stem.lower() == low and ext.lstrip(".").lower() in AUDIO_EXTS:
-            return os.path.join(S.output_dir, f)
+    walk = os.walk(S.output_dir) if S.output_template else [(S.output_dir, [], os.listdir(S.output_dir))]
+    for dp, dirs, files in walk:
+        dirs[:] = [d for d in dirs if not d.startswith(".")]
+        for f in files:
+            stem, ext = os.path.splitext(f)
+            if stem.lower() == low and ext.lstrip(".").lower() in AUDIO_EXTS:
+                return os.path.join(dp, f)
     return None
+
+
+def download_dir():
+    return os.path.join(S.output_dir, STAGING) if S.output_template else S.output_dir
+
+
+def _place(res, t, old):
+    """Folder template: move the tagged file from staging into its folder (%A, %G, dates filled in).
+    A --force'd old copy is removed only now, after the new one is in place."""
+    if not S.output_template:
+        return res
+    genre = (res.get("metadata") or {}).get("genre") or metadata.file_genre(res["file"])
+    folder = config.folder_for(S.output_template, t["artist"], genre)
+    os.makedirs(folder, exist_ok=True)
+    dest = os.path.join(folder, os.path.basename(res["file"]))
+    shutil.move(res["file"], dest)
+    try:
+        os.rmdir(download_dir())  # only when empty: another download may be staging
+    except OSError:
+        pass
+    if old and os.path.exists(old) and os.path.abspath(old) != os.path.abspath(dest):
+        os.remove(old)
+    res["file"] = dest
+    return res
 
 
 def _is_media_url(url):
@@ -40,10 +71,11 @@ def origin_quality(res):
     return f"{origin} - {fmt}" + (f" {br}k" if br and fmt != "flac" else "")
 
 
-def _finish(res, t, opts, path, source_url):
+def _finish(res, t, opts, path, source_url, old=None):
     if opts.extend_metadata:
         res["metadata"] = metadata.enrich(path, t["artist"], t["title"], t.get("duration"),
                                           t.get("album"), source_url)
+    _place(res, t, old)
     store.log_download(True, t["artist"], t["title"], origin_quality(res))
     return res
 
@@ -60,12 +92,15 @@ def _fail(res, t, opts):
 
 
 def _download_url(url, name, old):
-    """yt-dlp one url into the output folder; a --force'd old copy is only replaced on success."""
-    os.makedirs(S.output_dir, exist_ok=True)
+    """yt-dlp one url into the output folder; a --force'd old copy is only replaced on success.
+    With a folder template it goes to staging and _place handles the old copy."""
+    os.makedirs(download_dir(), exist_ok=True)
     log(f"youtube: {url}")
+    if S.output_template:
+        old = None
     if old:
         os.rename(old, old + ".old")
-    path, err = youtube.yt_download(url, name)
+    path, err = youtube.yt_download(url, name, download_dir())
     if old:
         if path:
             os.remove(old + ".old")
@@ -85,7 +120,7 @@ def _youtube(t, opts, name, old, reason, attempts, searched):
         path, err = _download_url(t["source_url"], name, old)
         if path:
             return _finish({"status": "ok", "file": path, "tier": "youtube", "from": t["source_url"],
-                            **youtube.audio_info(path), **base}, t, opts, path, t["source_url"])
+                            **youtube.audio_info(path), **base}, t, opts, path, t["source_url"], old)
         log(f"youtube: source link failed: {err}")
     url, e = youtube.yt_pick(t["artist"], t["title"], t.get("duration"))
     if url and url not in tried:
@@ -94,7 +129,7 @@ def _youtube(t, opts, name, old, reason, attempts, searched):
         if path:
             # tag from the catalogs, but keep the user's link as the source comment / cover fallback
             return _finish({"status": "ok", "file": path, "tier": "youtube", "from": url,
-                            **youtube.audio_info(path), **base}, t, opts, path, t.get("source_url") or url)
+                            **youtube.audio_info(path), **base}, t, opts, path, t.get("source_url") or url, old)
     elif not url:
         err = err or e
     return _fail({"status": "failed" if tried else "not_found", "youtube": err, **base}, t, opts)
@@ -129,9 +164,9 @@ def fetch_track(t, opts):
                              "result": result})
             if result != "ok":
                 continue
-            os.makedirs(S.output_dir, exist_ok=True)
-            dest = os.path.join(S.output_dir, f"{name}.{c['ext']}")
-            if old:
+            os.makedirs(download_dir(), exist_ok=True)
+            dest = os.path.join(download_dir(), f"{name}.{c['ext']}")
+            if old and not S.output_template:  # with a template, _place removes it after the move
                 os.remove(old)
             shutil.move(src, dest)
             try:
@@ -141,7 +176,7 @@ def fetch_track(t, opts):
             res = {"status": "ok", "file": dest, "tier": c["tier"], "bitrate": c["bitrate"],
                    "from": f"soulseek:{c['username']}", "artist": t["artist"], "title": t["title"],
                    "query": q, "queries": searched, "attempts": attempts}
-            return _finish(res, t, opts, dest, t.get("source_url"))
+            return _finish(res, t, opts, dest, t.get("source_url"), old)
     reason = "all_candidates_failed" if attempts else "not_found"
     if not opts.youtube_fallback:
         return {"status": reason, "artist": t["artist"], "title": t["title"], "queries": searched,
